@@ -2468,9 +2468,13 @@ def _read_diagnostics(run_dir: Path, run_id: str) -> dict[str, object] | None:
         doc.text(name)
     doc.integer("version")
     doc.matching("policy_hash", POLICY_HASH_RE, "a SHA-256 hex digest")
-    _Doc(
-        f"{DIAGNOSTICS_FILE} options", doc.mapping("options"), match_options_record(MatchOptions())
-    )
+    options = doc.mapping("options")
+    expected_option_keys = set(match_options_record(MatchOptions()))
+    option_keys = set(options)
+    if option_keys not in (expected_option_keys, expected_option_keys | {"game_speed"}):
+        _Doc(f"{DIAGNOSTICS_FILE} options", options, expected_option_keys)
+    if "game_speed" in options:
+        _Doc(f"{DIAGNOSTICS_FILE} options", options).number("game_speed")
     doc.mapping("outcome")
     doc.mapping("metrics")
     return doc.value

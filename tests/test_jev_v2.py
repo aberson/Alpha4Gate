@@ -1339,8 +1339,9 @@ def test_each_strategic_choice_selects_its_graph_branch(
 ) -> None:
     """With every choice executable (no Core yet, the natural free, the army launched),
     the service is offered exactly the graph's choices; the one it answers opens its
-    branch -- a macro plan attributed to that request, or the army posture -- and no
-    other strategic branch opens."""
+    branch -- a macro plan attributed to that request, or the army posture while it
+    remains in force -- and no other hosted strategic branch opens. A completed
+    recovery may then release the slot to the local fallback."""
     import test_jev_plans as expansion_suite
 
     def answer(question_id: str, options: list[str]) -> tuple[str, float]:
@@ -1378,7 +1379,39 @@ def test_each_strategic_choice_selects_its_graph_branch(
         started = [e for e in _strategy_events(run) if e.facts.get("started_plan")]
         assert started and started[-1].facts["started_plan"]["plan_id"] == plan.plan_id
         return
-    assert plans == ()  # an army posture opens no macro plan, though both were offered
+    # An army answer itself never opens a macro plan, though both were offered.
+    assert not [plan for plan in plans if plan.decision_request_id == request_id]
+    if branch.choice == "recover":  # the whole army regroups: not the few-units trigger
+        assert [e for e in run.commands("army.recover.move") if e.game_loop >= applied_at]
+        assert _node_successes(run, "army.recover.few") == []
+        completed = [
+            e
+            for e in _strategy_events(run)
+            if e.game_loop >= applied_at and e.facts["recovery_progress"]["status"] == "completed"
+        ]
+        assert completed
+        released = completed[0]
+        assert (released.facts["source"], released.facts["reason"]) == (
+            "local_fallback",
+            "expired_or_changed_state",
+        )
+        held_back = [
+            e
+            for e in run.events
+            if e.kind == "node"
+            and e.node_id == "tech.start.chosen"
+            and applied_at <= e.game_loop < released.game_loop
+        ]
+        assert held_back and {e.facts["request_id"] for e in held_back} == {request_id}
+        (plan,) = plans
+        assert (plan.kind, plan.decided_by, plan.decision_request_id) == (
+            "tech",
+            "local_fallback",
+            None,
+        )
+        assert plan.started_game_seconds >= released.game_seconds
+        return
+    assert plans == ()
     # The posture holds the macro slot back on the answer's own request id.
     held_back = [
         e
@@ -1386,10 +1419,6 @@ def test_each_strategic_choice_selects_its_graph_branch(
         if e.kind == "node" and e.node_id == "tech.start.chosen" and e.game_loop >= applied_at
     ]
     assert held_back and {e.facts["request_id"] for e in held_back} == {request_id}
-    if branch.choice == "recover":  # the whole army regroups: not the few-units trigger
-        assert [e for e in run.commands("army.recover.move") if e.game_loop >= applied_at]
-        assert _node_successes(run, "army.recover.few") == []
-        return
     # Pressure: the attack's posture switches from the local path to the hosted guard
     # at this request -- the local graph alone would have kept the local path.
     posture = [
@@ -1460,6 +1489,61 @@ def test_emergency_defense_runs_while_a_request_is_pending() -> None:
     expired = [e for e in army_facts if e.game_loop >= loop]
     assert expired and expired[0].facts["reason"] == "expired_or_changed_state"
     assert expired[0].facts["choice"] is None
+
+
+def test_production_continues_while_a_hosted_request_is_pending() -> None:
+    """The production controller spends through the real bot/adapter path while the
+    shared hosted coordinator has an unresolved request; no answered mix is needed for
+    the graph's legal local production fallback."""
+    import test_jev_macro
+    import test_jev_plans as plans_suite
+
+    gate = asyncio.Event()
+    calls: list[str] = []
+
+    class Service:
+        async def decide(
+            self, state: Any, choices: tuple[str, ...], question: Question = ARMY_QUESTION
+        ) -> Answer:
+            calls.append(question.question_id)
+            await gate.wait()
+            return Answer(choices[0], 0.9, dict.fromkeys(choices, 0.9), "jev-test-model", 9, 1)
+
+    world = plans_suite._world(minerals=0)
+    wall = _Wall()
+    bundle = load_v2_policy()
+    questions = HostedQuestions(Service(), DecisionConfig(timeout=200), bundle.policy, clock=wall)
+    controller = JevController(
+        bundle,
+        run_id=uuid.uuid4().hex,
+        limits=MatchLimits(900, 1800),
+        clock=wall,
+        decisions=questions,
+    )
+    run = test_jev_macro._Run(world)
+    pending: dict[int, bool] = {}
+
+    def observe(world: Any, controller: JevController, index: int) -> None:
+        pending[world.state.game_loop] = questions.task is not None and not questions.task.done()
+        if index == 2:
+            # Fund production only after the unresolved request is observable. The
+            # controller must take the newly legal local action without an answer.
+            world.minerals += 1000
+            world.vespene += 400
+            world.refresh()
+
+    launcher = _HostedLauncher(world, 12, run.hook(observe), wall)
+    launcher.play(controller, world, MatchOptions())
+    trained = [
+        event
+        for event in run.events
+        if event.kind == "command"
+        and event.action
+        and str(event.action["ability"]).startswith("GATEWAYTRAIN")
+    ]
+    assert calls and trained
+    assert all(pending[event.game_loop] for event in trained)
+    assert not gate.is_set()
 
 
 @pytest.mark.parametrize("failure", ["http_503", "low_confidence"])
