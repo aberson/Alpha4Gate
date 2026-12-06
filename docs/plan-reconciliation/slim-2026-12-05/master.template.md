@@ -1,0 +1,518 @@
+# Alpha4Gate master plan
+
+Status: restructured 2026-12-05 after the self-improvement review (§2, decisions P1–P5). This is the single project execution inventory. The goal is unchanged from the 2026-11-11 reset: measurable playing strength. The engine changes: targeted fixes proven on fast scenarios, one built-in-AI gate for every kind of candidate, and a loop that works from loss evidence. Completed code is not operator acceptance. This restructure ran no games, issue changes or implementation.
+
+Proposal: docs/plan-redline/alpha4gate-proposal.html
+
+## 1. Goal and current state
+
+**Goal.** A Protoss SC2 bot that measurably gets stronger. A promoted version must beat the current champion on a fixed external scoreboard: Blizzard's built-in AI, all three races, in stages (§5).
+
+**State on 2026-12-05.**
+
+- The champion is v13 (`bots/current/current.txt`). The last promotion was 2026-05-07. `master` is the mainline.
+- No scoreboard exists yet. v0 and v13 both win about 40% against VeryHard; the samples cannot separate them.
+- The evolve loop has not shown a gain. Across 238 scored proposals, candidates won 660 and lost 709 against their parents (48.2%), and 45% passed the fitness gate, which is what no-effect proposals would score. About 15 of 25 promoted titles came from the ten ideas in `data/evolve_favorites.json`, retried until one passed. Source: [pipeline and plan audit](../investigations/self-improve-2026-12-05/06-pipeline-and-plan-audit.md).
+- v13 draws ten attack, retreat and defence numbers at random every game (`bots/v13/bot.py:251` builds `ArmyCoherenceManager()` with no seed), so every scored game has been a slightly different bot.
+- No runner sets the built-in AI's build or the game seed. burnysc2 accepts both (`Computer(race, difficulty, ai_build)`, `random_seed`).
+- The bot's game logs hold no enemy data, positions, losses or result, and self-play saves no replays.
+- Known tactical bugs (T.1–T.12) are unfixed. v13 sends every unit at one map-wide target without checking that the unit can hit it.
+- Evolve hardening (EH.3, EH.6–EH.9) and the self-play compatibility launcher (ES.14) shipped in November 2026. SC2 build 98310 runs every version through `orchestrator.sc2_compat`.
+
+Read [CLAUDE.md](../../CLAUDE.md) and the project rules before implementation. The review behind this restructure: [self-improvement review](../investigations/self-improve-2026-12-05/self-improvement-review.html).
+
+## 2. Decisions in force
+
+Operator decisions of 2026-12-05 (source: the review's decision table):
+
+| ID | Decision |
+|---|---|
+| P1 | The "PPO first" hold (T2, D17) is released. ES.6–ES.13 are no longer held. PPO.0 closes after its first measurement with a recorded result. |
+| P2 | A scenario harness and hand-fixed combat and placement core come before any further evolve run. |
+| P3 | The 12-game panel rollback (former ES.9) is replaced by a two-look panel gate plus a weekly confirmation. Nothing is promoted unconfirmed. |
+| P4 | The plan is slimmed: parked, superseded and finished steps move verbatim to the [parked file](../archived-plans/master_plan-parked-2026-12.md). |
+| P5 | The unused lineage, population and fingerprint code stays in place for now. Revisit after Phase G shows which paths the new gate uses. |
+
+Earlier decisions that still apply (full register: [pre-slim master](../archived-plans/master_plan-pre-slim-2026-12-05.md) §16 and §18):
+
+- **D1 Fixed scoreboard.** Strength is judged on the built-in AI, staged VeryHard → CheatVision → CheatMoney → CheatInsane (RP7).
+- **D3 Promote what was tested.** The promoted bytes are the scored bytes.
+- **D16 and T1 Substrate split by job.** Evolution's inner loop, the scenario suite and the gate panel run headless on WSL Linux SC2 4.10. Stage scoreboards and champion decisions run on the current Windows build. Live Windows games are for spot checks and demos. `evolve --viewer` is deprecated.
+- **RP8 and T6 Champion challenge.** An older version replaces v13 only by beating v11, v12 and v13 head-to-head, with a Stage 0 score no worse than v13's.
+- **RP9, RP10 Scoreboard shape.** Maps Simple64/96/128, rotated. Stage 0 is VeryHard, 10 games per race per anchor.
+- **RD1 Import boundary.** `src/orchestrator/` never imports `bots.*`. Workers that load a bot tree live in `scripts/` and run one game per subprocess.
+- **RD7 Frozen trees.** `bots/v0`–`bots/v13` are not edited. New behaviour goes into candidate trees.
+- **D14 Jev is closed** as a completed proof of concept. Its code and tests stay. Do not resume Jev steps or run paid Jev games without a new operator request. The frozen v1 snapshot `v1-b53039a693cadf75` must never be recaptured.
+- **D7 Stop gesture.** Stop a run by closing the evolve console, or Ctrl+C on a headless run. Never Ctrl+C a `--viewer` run or kill SC2 by hand.
+- **Parked, not dropped.** A parked step keeps its full text in the parked file with a re-entry trigger.
+
+## 3. Order of work
+
+| Phase | What it delivers | Steps | Depends on |
+|---|---|---|---|
+| A. Measure | A scoreboard against the built-in AI and the Stage 0 baseline | ES.1, ES.2, ES.3, ES.4, ES.5 | none |
+| B. Scenarios | Behaviour tests that run in seconds | SH.1, SH.2, SH.3 | none (parallel with A) |
+| G. Gate | One gate and one promotion path for any candidate | GT.1, GT.2 | ES.3 |
+| C. Fix the core | Combat, placement, terrain and engage fixes, proven on scenarios, confirmed on the gate | CC.0–CC.5, ES.11 | SH.3, GT.2, ES.4 |
+| E. Evidence-driven loop | Loss diagnosis, and an evolve loop that uses the scenarios and the gate | DX.1, ES.10, ES.6, ES.7, ES.8, DX.2, EH.10, ES.12, ES.13 | Phase C |
+| F. Tuner | Fitted numbers and per-race opening choice | TN.1–TN.4 | GT.2, CC.0 |
+| Watching | The strength viewer | VW.1–VW.4 | VW.3 needs SH.1 |
+| PPO | One measurement and a recorded disposition | PPO.0 | ES.4 |
+
+Phases A and B can run side by side. Phase C must not start before SH.3 and GT.2, because a fix needs a failing scenario to prove it and a gate to confirm it. All live gates serialize machine-wide around the one pointer and the SC2 resources. Re-derive every code anchor at build time: EH moved `scripts/evolve.py` substantially, and the anchors in older step text have drifted.
+
+## 4. Build and acceptance steps
+
+Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes precedence over the older text of the same step. Steps moved out of this file are listed in §6.
+
+**Phase A. Measure**
+
+{{STEP:ES.1}}
+
+{{STEP:ES.2}}
++ - **Amendment (2026-12-05):** Every row also records the built-in AI's build, the game's random seed, the seat, and the bot's settings where the tree exposes them (v13's rolled coherence values are written to its game log; copy them into the row, otherwise `null`). The schedule sets `ai_build` explicitly, rotating Rush, Timing, Power, Macro and Air in a fixed order, and sets `random_seed` from the schedule index. The frozen trees' `run_bot` builds `Computer(opponent_race, difficulty)` itself (`bots/v13/connection.py:93`), so the worker supplies both values through a process-level shim in its own subprocess, the same pattern as `orchestrator.sc2_compat`. No frozen tree is edited. The worker saves the replay of every game, wins included, because loss diagnosis (DX.1) compares losses with wins. Added Done-when: a test asserts the build, seed and settings fields in the row and that two schedule indexes differ in build; `--dry-run` prints build and seed per game.
+
+{{STEP:ES.3}}
++ - **Amendment (2026-12-05):** The report also fits one static Bradley-Terry rating over every scoreboard game on file, with each built-in-AI difficulty and race as a fixed anchor, and prints one rating per opponent race and overall with its standard error. This replaces the chained Elo ladder (`data/bot_ladder.json`) as the strength measure. A stage verdict of `PASS` is provisional until a second run of the same size also passes. Added Done-when: a fixture with known strengths recovers their order; the report prints the operating curve of the stage rule (pass probability at true rates 10 points either side of the threshold).
+
+{{STEP:ES.4}}
++ - **Amendment (2026-12-05):** The anchors are measured as they are, random thresholds included. With 30 games per anchor the rating error is about ±64 Elo, so Stage 0 lists challengers; it does not order close anchors.
+
+{{STEP:ES.5}}
+
+**Phase B. Scenarios**
+
+### Step SH.1: Run one spawned situation against a bot version and check its units' orders
+
+- **Status:** PENDING
+- **Problem:** Every behaviour change is judged by full games that take 2.2 minutes each and are mostly noise. Nothing can set up one situation and check what the units do.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** new `src/orchestrator/scenario.py` (spec schema, order-log rows, pass predicates, result rows), new `scripts/scenario_worker.py` (one scenario per subprocess, launched by path), new `scripts/scenario_controllers.py` (scripted opponents and the three anchor controllers), new `scripts/scenario.py` (`run`, `list` subcommands), new `tests/test_scenario.py`
+- **Produces:** `uv run python scripts/scenario.py run --version <v|candidate> --spec <file|suite> [--variants N] [--anchors] [--concurrency K] [--out DIR]`. The worker imports the version's `Alpha4GateBot` in its own subprocess and subclasses it, so no tree is edited. For the first steps the subclass issues debug commands (`debug_create_unit`, `debug_kill_unit`, `debug_set_unit_value`, `debug_all_resources`, `debug_fast_build`) and then hands control to the real `on_step`. It overrides `_maybe_resign` and can pin the strategic state through the existing command-override path. The opponent is a second scripted burnysc2 bot (hold position, attack-move to a point, focus a target, or idle). Each step the worker logs, per unit: order type, order target, health, position and weapon cooldown. Predicates read that log, never the bot's own claims. A spec names the map, both sides' units, the pinned state, the time limit and the pass rule. `--anchors` runs three reference controllers on the same spec: scripted ideal play, stand still, and plain attack-move. The game seed and `PYTHONHASHSEED=0` are set for every run.
+- **Done when:** (1) predicate tests over hand-built order logs: each predicate passes on a good log and fails on a bad one. (2) A test drives `scripts/scenario.py run` with the SC2 game replaced at the worker's process boundary and asserts the result row, the order log on disk, and that a raising worker yields an `error` row while the run continues. (3) A spec with an unknown unit, map or predicate is rejected by `list --validate`. (4) A test asserts no module under `src/orchestrator/` imports `bots.*`. (5) `git diff --stat -- bots/` is empty. (6) `uv run mypy scripts/scenario.py scripts/scenario_worker.py scripts/scenario_controllers.py --strict` is clean.
+- **Depends on:** none
+
+### Step SH.2: Write the tactical scenario suite from the known bugs
+
+- **Status:** PENDING
+- **Problem:** The tactical bugs T.1–T.11 are described in prose and April observations. None has a repeatable test, so nobody knows which still happen or when one is fixed.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers code
+- **Files:** new `scenarios/tactical/*.json` (one spec per bug, three or more variants each), `tests/test_scenario.py`
+- **Produces:** specs for the nine scenario-testable bugs, each with a pass rule on actual unit orders and at least three variants (positions moved by up to 3 tiles, counts by up to 20%, two maps where terrain is not the subject): T.10 army idles in the enemy base (S1), T.2.1 walk up or bleed at a ramp (S2), T.4 engage producers before their spawns (S3), T.7 melee units reissue orders instead of attacking, T.11 reinforcements join a fight in progress, T.3 tech structures on low ground, T.8 structures in the mineral line, T.9 natural has static defence by a set time, and T.1's behaviour at maximum supply with an enemy in the main. The sketches for S1–S3 and the table for the rest are in the [diagnosis and scenarios findings](../investigations/self-improve-2026-12-05/05-diagnosis-and-scenarios.md). Predicates describe behaviour with clear margins (walked up, disengaged, focused the producer), not narrow wins, because WSL runs 2019 balance and Windows runs the current patch. T.12 (Archon morph in hybrid mode) has no scenario and stays in the parked file with the PPO steps.
+- **Done when:** every spec passes `scripts/scenario.py list --validate`; each spec's pass rule has a fixture test with one passing and one failing order log; the suite file lists, per spec, the T step it covers and its variants. Real runs are SH.3.
+- **Depends on:** SH.1
+
+### Step SH.3: Calibrate the suite on real games and record which bugs reproduce
+
+- **Status:** PENDING
+- **Problem:** A scenario that a do-nothing controller passes, or that scripted ideal play fails, proves nothing. The runtime and repeatability are estimates until measured.
+- **Type:** operator
+- **Issue:** not yet assigned
+- **Files:** none authored; generated `data/scenarios/sh3/`; record in `docs/soak-test-runs/scenario-calibration-<date>.md`
+- **Produces:** a calibration record: per spec, the three anchor results, the v13 and v0 results, the runtime, and the spread over ten repeats of three specs. It also gives a disposition for every T step: `reproduces`, `not observed` or `no valid scenario`.
+- **Done when:** run from PowerShell and observe:
+  ```powershell
+  wsl -d Ubuntu-22.04 --cd "$env:USERPROFILE\dev\Alpha4Gate" -- bash -lc "uv run python scripts/scenario.py run --version v13 --spec tactical --anchors --concurrency 4 --out data/scenarios/sh3/v13"
+  ```
+  ```powershell
+  wsl -d Ubuntu-22.04 --cd "$env:USERPROFILE\dev\Alpha4Gate" -- bash -lc "uv run python scripts/scenario.py run --version v0 --spec tactical --concurrency 4 --out data/scenarios/sh3/v0"
+  ```
+
+  | Check | What to look for |
+  |---|---|
+  | Anchors | Ideal play passes and stand-still fails on each spec. A spec where they do not separate is marked invalid and returned to SH.2 |
+  | Runtime | Median seconds per run recorded. Expected 10–30 s |
+  | Repeats | Ten repeats of S1, S2 and S3 on v13: the pass count per spec is recorded |
+  | Dispositions | Each T step marked from the v13 result |
+  | Processes | `pgrep -a SC2` in WSL is empty afterwards |
+
+  The approach is reassessed before Phase C if anchors fail to separate on more than a quarter of the specs, or if the median run takes more than 60 seconds. Either outcome is recorded, not rerun until it passes.
+- **Depends on:** SH.2, ES.1
+
+**Phase G. Gate**
+
+### Step GT.1: Judge any candidate on the built-in-AI panel with a two-look gate
+
+- **Status:** PENDING
+- **Problem:** The only gate today is a mirror match decided by a majority of 5–9 games, which a no-better candidate passes half the time. The planned 12-game panel rollback would catch about 29% of 10-point regressions. Hand fixes, evolve output and tuned settings have no common gate at all.
+- **Type:** code
+- **Issue:** not yet assigned (replaces ES.9, #375)
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `src/orchestrator/gate_stats.py` (two-look thresholds), `src/orchestrator/scoreboard.py` (reference pool, candidate fingerprint, pooled candidate rows), `scripts/scoreboard.py` (`reference` and `gate` subcommands), new `scripts/candidate.py` (`new` subcommand), `tests/test_gate_stats.py`, `tests/test_scoreboard.py`
+- **Produces:**
+  - `uv run python scripts/candidate.py new <slug> --from <version>` copies a version into a tracked candidate tree `bots/c_<slug>/` through `orchestrator.snapshot.snapshot_current(..., update_pointer=False)`. It never moves `bots/current/current.txt`. The tree has no `VERSION` file, so version discovery ignores it.
+  - `uv run python scripts/scoreboard.py reference --version <incumbent> --stage N --games 300` plays the incumbent on the stage's panel schedule (headless WSL, T1) and stores the pooled reference rate `r`.
+  - `uv run python scripts/scoreboard.py gate --candidate <tree> --incumbent <version> --stage N` plays the candidate on the same schedule. Look 1 is 20 games: reject unless wins ≥ ceil(20·r). Look 2 is 40 more: pass if total wins ≥ ceil(60·(r + 0.05)). The verdict is `REJECT-EARLY`, `REJECT` or `PASS`. While the reference is below 300 games, one incumbent game is interleaved per four candidate games; afterwards one per ten.
+  - Every candidate row carries a fingerprint of the candidate tree's files (version-name tokens normalized). Games by the same fingerprint pool into `data/scoreboard/candidates/<fingerprint>/`, so a retest adds games to the same record instead of starting a new one.
+  - A candidate is anything the scoreboard worker can launch: a hand-fixed tree, an evolve output, a tree with a tuned settings file, or a tree plus a decision mode and model path.
+- **Done when:** (1) exact threshold tests: at r = 0.40, look 1 rejects below 8 wins and look 2 passes at 27 of 60. (2) A seeded simulation test reproduces the operating curve: a no-better candidate passes 0.22 ± 0.03, a 10-point-worse one at most 0.02, a 10-point-better one at least 0.72. (3) `gate` refuses to start, with a stable error code, when the reference has fewer than 300 games and `--allow-thin-reference` is absent. (4) A CLI test with the worker replaced at its process boundary asserts both looks, the interleaved incumbent games, the verdict record, and that two byte-identical trees share one fingerprint while a one-byte change does not. (5) `candidate new` leaves the pointer file unchanged and the new tree imports under its own package name. (6) `uv run mypy scripts/scoreboard.py scripts/candidate.py --strict` is clean.
+- **Depends on:** ES.3
+
+### Step GT.2: Confirm passers once a week and promote the exact scored code
+
+- **Status:** PENDING
+- **Problem:** The two-look gate is a screen: a no-better candidate still passes about one time in five. Promotion needs a second, stricter test, and it must ship the bytes that were scored.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `src/orchestrator/gate_stats.py` (sequential test), `src/orchestrator/scoreboard.py`, `scripts/scoreboard.py` (`confirm` and `promote` subcommands), `tests/test_gate_stats.py`, `tests/test_scoreboard.py`
+- **Produces:**
+  - `uv run python scripts/scoreboard.py confirm --candidate <tree> --incumbent <version> --stage N` runs a sequential probability ratio test of win rate `r` against `r + 0.10` (alpha 0.05, beta 0.10) on the panel schedule, capped at 300 games; reaching the cap is a fail. When several candidates passed the gate in one week, at most four are combined into one tree, and that combined tree is the candidate that is confirmed.
+  - `uv run python scripts/scoreboard.py promote --candidate <tree>` requires a `PASS` confirmation record for that tree's fingerprint. It snapshots the tree to the next version name, checks that the new version's fingerprint equals the confirmed one, moves the pointer, and prints the commit command. The confirmation games start the new incumbent's reference.
+  - A failed confirmation promotes nothing. The candidates may be retested the next week against the same reference. Per-promotion rollback is not needed, because nothing is promoted unconfirmed.
+- **Done when:** (1) exact tests of the test's two boundaries and the cap. (2) A seeded simulation: a no-better tree passes at most 0.06, a 10-point-better tree at least 0.88, and the mean game count is between 90 and 135. (3) `promote` refuses, with a stable error code, when no `PASS` record matches the fingerprint or when the working tree has uncommitted changes under `bots/`. (4) A test asserts the promoted version's files equal the confirmed candidate's byte for byte after name normalization, and that the pointer is unchanged when any check fails.
+- **Depends on:** GT.1
+
+**Phase C. Fix the core**
+
+Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), against the scenarios that SH.3 marked `reproduces`. A fix is done when its scenarios turn from fail to pass and the rest of the suite stays green. Scenario runs use WSL SC2, a shared resource: claim it through Heads Up. The useful community libraries (cython-extensions-sc2, MapAnalyzer) are GPL-3.0 and support Python 3.13 at most; this repo is MIT. Port the ideas; do not import the libraries. The original bug reports (T.1–T.11) are in the [parked file](../archived-plans/master_plan-parked-2026-12.md); their requirements still apply to the CC step that covers them.
+
+### Step CC.0: Open the core candidate and give it fixed settings
+
+- **Status:** PENDING
+- **Problem:** v13 draws ten attack, retreat and defence numbers at random every game, so no two scored games test the same bot, and a fix cannot be told apart from a lucky draw.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers code --isolation worktree
+- **Files:** new tree `bots/c_core/` (from v13 by `scripts/candidate.py new core --from v13`), `bots/c_core/army_coherence.py`, `bots/c_core/bot.py`, new `bots/c_core/data/bot_settings.json`, a new test file for the settings loader
+- **Produces:** the candidate reads its numbers from one settings file, named by an environment variable and defaulting to the tree's own `data/bot_settings.json`. The defaults are the midpoints of today's ranges. No value is drawn at random. The loaded values and their hash are written to the game log, where the scoreboard row picks them up (ES.2).
+- **Done when:** a test builds the bot's coherence manager twice and asserts identical values; a test with a custom settings file asserts the override is honoured and a missing or malformed file fails at startup with a stable error; the frozen trees are unchanged (`git diff --stat -- bots/v0 … bots/v13` is empty). This step is not gated alone: it ships inside the first CC candidate.
+- **Depends on:** GT.1
+
+### Step CC.1: Make each unit attack a target it can hit, and sweep remaining structures
+
+- **Status:** PENDING
+- **Problem:** v13 orders every unit onto one map-wide focus target without checking that the unit can attack it or reach it. Zealots get sent at air units, armies ignore the units producing the enemy's swarm, and an army that has won stands idle beside the last buildings. Covers T.4, T.7, T.10 and part of T.11.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `bots/c_core/` micro and army modules (re-derive at build time), their tests, scenario specs only where SH.3 returned one for repair
+- **Produces:** each unit picks its own target from enemies it can attack (ground or air capability) that are within weapon range plus a small margin, ranked by a producer-first priority table. With none in range it attack-moves toward the squad target. When the squad target holds no enemy units, the army attack-moves to the nearest known enemy structure, then to unscouted expansions. Stutter-step applies only while a unit's weapon is on cooldown. Reinforcements at the rally join a fight in progress.
+- **Done when:** first, one debug game against Terran VeryHard logs Zealot orders while a Medivac is the focus target, and the record states whether the root cause is confirmed. Then: unit tests for target choice (a ground-only unit never targets air; a producer outranks its spawn); the scenarios for T.4, T.7, T.10 and T.11 pass in at least two of three variants on `bots/c_core` and the whole suite has no new failure against the SH.3 record. If the debug game shows Zealots fighting normally, the step records that and narrows to the bugs SH.3 reproduced.
+- **Depends on:** CC.0, SH.3
+
+### Step CC.2: Place buildings on precomputed slots
+
+- **Status:** PENDING
+- **Problem:** Tech structures end up on low ground and production structures inside the mineral line. Covers T.3 and T.8, and gives T.9 its defence positions.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** new `bots/c_core/placement.py`, the macro and build call sites (re-derive at build time), tests
+- **Produces:** at game start the bot computes, per owned base, a grid of 3×3 and 2×2 slots that excludes the mineral and gas area and the ramp. Tech structures use main-base slots only; production uses the main or the natural; each base has static-defence slots. A slot is reserved when a probe is sent to build. The solver is plain Python over `game_info.placement_grid`.
+- **Done when:** unit tests over a saved placement grid: no slot within 6 tiles of a mineral field, none on the ramp, tech slots only at main-base height; the T.3 and T.8 scenarios pass in at least two of three variants; no new suite failure.
+- **Depends on:** CC.0, SH.3
+
+### Step CC.3: Respect the ramp and defend the natural
+
+- **Status:** PENDING
+- **Problem:** The army takes damage at the bottom of a ramp without dealing any, rallies on low ground, and leaves the natural without defence. Covers T.2.1 and T.9.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `bots/c_core/` rally, engage and fortification modules (re-derive at build time), tests
+- **Produces:** at a defended ramp the army either commits up the ramp or disengages out of range; it does not stand and bleed. The rally point is on high ground when one is available. Each new expansion gets static defence on its CC.2 slots by a set time.
+- **Done when:** the S2 ramp scenario passes in at least two of three variants on each of its three sizes, including the size where disengaging is correct; the T.9 scenario passes; the shipped reactive fix (`c5bd90d`) still passes its check; no new suite failure.
+- **Depends on:** CC.1, CC.2
+
+### Step CC.4: Replace the maximum-supply attack override with an outgunned check
+
+- **Status:** PENDING
+- **Problem:** At maximum supply the bot attacks regardless of what is in its own base or what it faces. Covers T.1.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `bots/c_core/` decision engine and coherence modules (re-derive at build time), `bots/c_core/data/bot_settings.json`, tests
+- **Produces:** the override yields to defence when enemy units are in the main, and an engage estimate (own army value against the visible enemy's, by capability) replaces the bare supply test. Its threshold is a named setting in the settings file.
+- **Done when:** the T.1 scenario passes; unit tests cover the override at the threshold boundary. Which threshold value plays best is a games question and is left to the gate (CC.5) and the tuner (TN.2).
+- **Depends on:** CC.1
+
+### Step CC.5: Gate, confirm and promote the core candidate
+
+- **Status:** PENDING
+- **Problem:** Scenario passes show the misbehaviour is gone. They do not show the bot wins more games.
+- **Type:** wait
+- **Issue:** not yet assigned
+- **Files:** generated `data/scoreboard/`; record in `docs/soak-test-runs/core-candidate-<date>.md`
+- **Produces:** gate verdicts for `bots/c_core` after CC.1 and again after each later CC step lands, one weekly confirmation, and either a promoted version or a recorded failure.
+- **Done when:** the incumbent reference exists (`scripts/scoreboard.py reference --version v13 --stage 1 --games 300`, about 3 hours at four parallel games); each gate run is recorded with its look-1 and look-2 counts; a `PASS` goes to `confirm`; a confirmed candidate is promoted with `promote` and committed. `REJECT` and a failed confirmation are valid recorded outcomes and are not rerun on new games; the record then names which fix is suspected and what the next scenario should cover.
+- **Depends on:** GT.2, CC.1, ES.4
+
+{{STEP:ES.11|unhold}}
++ - **Amendment (2026-12-05):** The T-step dispositions now come from SH.3, not from this review. This review looks for causes the scenarios do not cover: at least 12 champion losses from Stage 0, 4 per race, each recorded in the summary table with its replay, game time and a failure class, and entered with `scripts/scoreboard.py flag` once ES.10 exists. Each new cause is handed to SH.2 as a scenario request. Depends on ES.4 only.
+
+**Phase E. Evidence-driven loop**
+
+### Step DX.1: Rank the causes of losses from replays
+
+- **Status:** PENDING
+- **Problem:** The improvement proposer invents ideas with almost no evidence. The bot's logs record no enemy data, positions or result, and an earlier attempt to predict outcomes from log features scored at chance.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** new `src/orchestrator/diagnose.py`, new `scripts/diagnose.py` (`report` subcommand), new `tests/test_diagnose.py`, `pyproject.toml` only if a replay parser is added
+- **Produces:** `uv run python scripts/diagnose.py report --run DIR` reads the replays of a scoreboard run and computes, per game, a set of rule detectors: seconds supply-blocked, time of the second Nexus, minerals floated, army value lost against killed per fight, workers lost to harassment, and failure to end a won game. It ranks each detector by how much more often it fires in losses than in wins, with an interval, per opponent race. The output is `diagnosis.json` and `diagnosis.md` beside the scoreboard report. The replay parser is chosen at build time (`sc2reader` or `s2protocol`, both permissively licensed); a new dependency needs the reason recorded in the step's checkpoint.
+- **Done when:** first, five real replays (from ES.1 on Linux 4.10 and ES.4 on Windows) are parsed and the record states which detectors each substrate supports. Then: fixture tests give exact detector values on small hand-built event streams; a run with no wins or no losses reports "no contrast" instead of a ranking; a missing or unreadable replay is counted and named, never skipped silently.
+- **Depends on:** ES.4
+
+{{STEP:ES.10|unhold}}
++ - **Amendment (2026-12-05):** The evidence block also carries the top ranked causes from DX.1's latest diagnosis and, per archived candidate (ES.7), its pooled games and verdict, so the proposer sees what was tried and how it scored. The `flag` record gains an optional scenario spec name. Depends on ES.3 and DX.1 (the former dependency on ES.9 is removed).
+
+{{STEP:ES.6|unhold}}
+
+{{STEP:ES.7|unhold}}
++ - **Amendment (2026-12-05):** The scored files go into the persistent candidate store of GT.1 (`data/scoreboard/candidates/<fingerprint>/`), not a run-scoped store, so a re-proposed identical patch adds games to the same record. The stack-apply path writes the exact scored bytes into a candidate tree that is then judged by GT.1 and promoted only through GT.2. Depends on ES.6 and GT.2.
+
+### Step ES.8: Have evolve judge its candidates with the panel gate
+
+- **Status:** PENDING
+- **Problem:** Evolve promotes on a mirror match against the parent, which measures neither the real opponents nor a real difference. The gate and confirmation of GT.1 and GT.2 exist but evolve does not use them.
+- **Type:** code
+- **Issue:** #374 (retargeted 2026-12-05; the former post-promotion 12-game panel is replaced)
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `scripts/evolve.py` (new `--gate panel` flag, default off), `src/orchestrator/evolve.py`, `scripts/evolve_worker.py`, `tests/test_evolve_cli.py`
+- **Produces:** with `--gate panel`, a generation proposes three or four candidates, not ten. Each candidate that survives the cheap checks (DX.2) is judged by the GT.1 two-look gate in place of the mirror fitness match. Passers are held for the weekly confirmation (GT.2); evolve itself never moves the pointer in this mode. Without the flag, behaviour is unchanged.
+- **Done when:** a `run_loop` test with games replaced at the worker boundary asserts: the pool size, the gate verdict per candidate, no pointer change, and a passer recorded for confirmation; the flag-off path still runs the mirror match (pins the default); serial and `--concurrency 2` behave the same.
+- **Depends on:** ES.7, GT.2
+
+### Step DX.2: Require a failing scenario for tactical proposals and run cheap checks first
+
+- **Status:** PENDING
+- **Problem:** Every proposal goes straight to full games, including ones that change nothing or break the bot.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `src/orchestrator/evolve.py` (`generate_pool`, the apply step), `scripts/evolve.py` (`--cascade` flag, default off), `tests/test_evolve_cli.py`
+- **Produces:** with `--cascade`, a tactical proposal must name a scenario spec that fails on the parent, and each proposal edits one named function or settings block. A candidate then passes, in order: the existing static and null-diff screens; its named scenario turning green with no new suite failure; one smoke game against the Easy built-in AI. Only then does it reach the gate. A strategic or macro proposal with no possible scenario may skip the scenario tier, and the record says so.
+- **Done when:** a test through the production `run_loop` caller, with the model, scenario runner and games replaced at their boundaries, asserts: a tactical proposal without a failing spec is dropped with a logged reason; a candidate that fails a tier never reaches the next; the tier results are written to the candidate's record; flag off leaves today's flow unchanged.
+- **Depends on:** ES.8, SH.3
+
+{{STEP:EH.10}}
+
+### Step ES.12: Smoke-test an armed headless evolve run
+
+- **Status:** PENDING
+- **Problem:** The headless launcher, scored-code capture, cascade, panel gate and evidence block have only been tested with stubs.
+- **Type:** operator
+- **Issue:** #378
+- **Files:** none authored; record in `docs/soak-test-runs/es-armed-smoke-<date>.md`
+- **Produces:** a 45-minute armed run on the production launcher with its observations.
+- **Done when:** the staged index is empty (`git diff --staged --stat`), an incumbent reference of at least 300 games exists, and this runs:
+  ```powershell
+  .\scripts\launch-evolve.ps1 -Hours 0.75 -Generations 0 -EvolveArgs "--promote-scored --gate panel --cascade --screen-null-diff --refresh-dedup --budget-fit"
+  ```
+
+  | Check | What to look for |
+  |---|---|
+  | Headless | Evolve runs inside WSL; no SC2 window opens on Windows |
+  | Dashboard | Evolution tab updates from the WSL-written state files |
+  | Proposer | The pool prompt log shows the evidence block with ranked causes |
+  | Cascade | At least one candidate's record shows each tier's result |
+  | Gate | A candidate that reaches the gate has look-1 and, if it continues, look-2 counts logged |
+  | Pointer | `bots/current/current.txt` is unchanged at the end |
+  | Stop | Closing the console stops the run; `pgrep -a SC2` in WSL is empty afterwards |
+  | Lock | A second launch while running is refused (EH.7) |
+  | Known-weak | A known-weak candidate injected with `scripts/evolve_inject_one.py` is rejected at look 1, with the counts logged (RD3) |
+- **Depends on:** ES.6, ES.7, ES.8, ES.10, DX.2, EH.10
+
+### Step ES.13: Run the first gate-judged evolve soak and the Stage 1 scoreboard
+
+- **Status:** PENDING
+- **Problem:** Only a multi-hour unattended run shows whether the evidence-driven loop produces a measurably stronger champion.
+- **Type:** wait
+- **Issue:** #379
+- **Files:** generated run artifacts and `data/scoreboard/stage1/`; record in `docs/soak-test-runs/es-soak-<date>.md`
+- **Produces:** a six-hour armed headless soak (`.\scripts\launch-evolve.ps1 -Hours 6 -Generations 0 -EvolveArgs "<the ES.12 flags>"`), one weekly confirmation of its passers, then a Stage 1 scoreboard of the resulting champion on Windows (T1): VeryHard, 20 games per race, maps rotated.
+- **Done when:** the soak completes or stops with a recorded reason. The record lists every candidate with its tier results and gate counts, the look-1 pass rate (which shows whether proposals are better than no change on average), and the confirmation result. The Stage 1 report gives a verdict; `TARGET-UNMET` is a valid, recorded outcome and is not rerun on new seeds. The record states the next stage or the next gap.
+- **Depends on:** ES.12, ES.4
+
+**Phase F. Tuner**
+
+### Step TN.1: Screen the bot's numbers against the built-in AI
+
+- **Status:** PENDING
+- **Problem:** The rule stack holds dozens of hand-picked thresholds. v13 has varied ten of them at random since April without recording the result beside the draw, so nothing was learned.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers code --isolation worktree
+- **Files:** `scripts/scoreboard.py` (`screen` subcommand), `src/orchestrator/scoreboard.py`, new `scripts/tune.py` (`fit` subcommand), tests
+- **Produces:** `scoreboard.py screen --candidate <tree> --games 600 --difficulty 7` plays the candidate with a different settings file per game, drawn by Latin hypercube over each setting's range widened by 30%, and records the settings in each row. `tune.py fit --run DIR` fits a logistic model (settings plus opponent race) and writes the fitted best settings file and each setting's slope with its standard error.
+- **Done when:** a test with the worker replaced asserts each game received its own settings file and the row records it; a fit test on synthetic rows with one planted effect recovers its sign and ranks it first; a run with fewer than 200 rows refuses to fit.
+- **Depends on:** GT.1, CC.0
+
+### Step TN.2: Run the screen and confirm the fitted settings
+
+- **Status:** PENDING
+- **Problem:** Only games can show which numbers matter.
+- **Type:** wait
+- **Issue:** not yet assigned
+- **Files:** generated `data/scoreboard/screen-<date>/`; record in `docs/soak-test-runs/settings-screen-<date>.md`
+- **Produces:** a 600-game screen of the current champion's candidate tree (200 per race, about 6 hours at four parallel games), the fit, and a gate and confirmation of the fitted settings as a candidate.
+- **Done when:** the record lists each setting's slope and standard error. If no slope exceeds two standard errors, the result is "no detectable effect" and the step ends there. Otherwise the fitted settings file is judged by GT.1 and GT.2 like any candidate.
+- **Depends on:** TN.1, CC.5
+
+### Step TN.3: Add openings and a per-race chooser
+
+- **Status:** PENDING
+- **Problem:** Every game plays the same four-Gateway opening. The build-order machinery exists but no `build_orders.json` does, so there is nothing to choose between.
+- **Type:** code
+- **Issue:** not yet assigned
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** the champion's candidate tree: its build-order data file and the selection call site (re-derive at build time), tests
+- **Produces:** three or four openings (the current four-Gateway, a two-Gateway expand, a three-Gateway Blink, a Robotics expand), and a chooser that picks per game by the opponent's race from recorded win counts (Thompson sampling), stored in the settings file. With one opening configured the bot plays exactly as before.
+- **Done when:** each opening runs to its last step in the SH.1 harness macro scenario without a stall; chooser tests cover the single-opening default, a seeded draw, and an update from a result row.
+- **Depends on:** CC.0, SH.1
+
+### Step TN.4: Screen the openings and confirm the best per race
+
+- **Status:** PENDING
+- **Problem:** Only games can show whether an opening beats the four-Gateway against each race.
+- **Type:** wait
+- **Issue:** not yet assigned
+- **Files:** generated `data/scoreboard/openings-<date>/`; record in `docs/soak-test-runs/openings-screen-<date>.md`
+- **Produces:** a fixed-allocation screen (4 openings × 3 races × 50 games at VeryHard) and a gate and confirmation of the per-race best as a candidate.
+- **Done when:** the record gives each opening's rate per race with intervals. If no opening leads the four-Gateway by 10 points in any race, the result is recorded and the step ends. Otherwise the per-race choice is judged by GT.1 and GT.2.
+- **Depends on:** TN.3, GT.2
+
+**Watching**
+
+{{STEP:VW.1}}
+
+{{STEP:VW.2}}
+
+{{STEP:VW.3|unhold}}
++ - **Amendment (2026-12-05):** A flag from the viewer also records the game state needed to rebuild the moment as a scenario (map, game time, both sides' units and positions from the bot's own observation), saved beside the finding, so the flagged moment can become an SH.2 spec. Depends on VW.1, ES.10 and SH.1; VW.2 is no longer required.
+
+{{STEP:VW.4}}
+
+**PPO**
+
+### Step PPO.0: Measure rules against hybrid once and record PPO's disposition
+
+- **Status:** PENDING
+- **Problem:** Default games never consult the PPO policy, PPO-only play was a dead end, and no checkpoint has been measured against a fixed panel. The planned PPO spike needed about 1,800 training games, and its 120 evaluation games could only detect a gain of about 18 points.
+- **Type:** operator
+- **Issue:** not yet assigned
+- **Files:** none authored; record in `docs/soak-test-runs/ppo-p1-<date>.md`
+- **Produces:** the P1 measurement: v13 in rules mode against v13 in hybrid mode on the scoreboard (90 games, 15 per race per mode, VeryHard), and a recorded disposition. It also records yes or no on Jev's legal-moves graph as a control surface (T4).
+- **Done when:** the record gives both rates with intervals and one of two dispositions: `hold` (the held PPO steps stay in the parked file) or `re-enter` (a PPO checkpoint becomes a candidate judged by GT.1 and GT.2 like any other). No PPO build phase is planned from this step (P1, 2026-12-05).
+- **Depends on:** ES.4
+- **Source:** [ppo-direction.md](../seeds/ppo-direction.md), [PPO design-space survey](../investigations/ppo-design-space-2026-11-16.md), [learning on one machine](../investigations/self-improve-2026-12-05/04-learning-on-one-machine.md)
+
+## 5. Design: scoreboard, stages and gate
+
+**Stages** (pre-registered; changed only by a recorded operator decision):
+
+| Stage | Difficulty | Games per race | Pass rule (ties, timeouts and crashes count as losses) |
+|---|---|---|---|
+| 0 | VeryHard (7) | 10, for each anchor v0, v3, v7, v11, v12, v13 | none; measures and lists challengers |
+| 1 | VeryHard (7) | 20 | overall ≥ 60% and every race ≥ 50% |
+| 2 | CheatVision (8) | 20 | overall ≥ 50%, every race ≥ 40%, and VeryHard still ≥ 60% |
+| 3 | CheatMoney (9) | 20 | overall ≥ 50% |
+| 4 | CheatInsane (10) | 20 | overall ≥ 50% |
+| 5 | beyond the built-in AI | — | a fixed panel of downloadable scripted bots (§6); not built yet |
+
+**Gate protocol** (P3; numbers from the [noisy evaluation findings](../investigations/self-improve-2026-12-05/02-noisy-evaluation.md) §D3, computed there, not re-derived here):
+
+| True change in win rate | −10 | −5 | 0 | +5 | +10 | +20 |
+|---|---|---|---|---|---|---|
+| Chance the two-look gate passes | 0.008 | 0.059 | 0.219 | 0.489 | 0.753 | 0.974 |
+| Mean games used | 29 | 36 | 43 | 50 | 55 | 59 |
+
+The weekly confirmation passes a no-better tree about 5% of the time and a 10-point-better one about 91%, in about 100–120 games. At about 50 games per candidate decision including reference upkeep, 3,000 games a week allows about 55 decisions. A 5-point gain cannot be detected one candidate at a time (400–870 games); small gains are found by the tuner's fitted model or by stacking.
+
+**Where things run** (T1): the scenario suite, the gate, the confirmation and evolve's loop run headless on WSL Linux SC2 4.10. Stage scoreboards and the champion challenge run on the Windows build. Every row records substrate and build.
+
+**Stores** (all gitignored under `data/`): `data/scoreboard/` (runs, reference, candidates by fingerprint), `data/scenarios/`, `data/findings.jsonl`.
+
+**Evolve flags** added by this plan (`--promote-scored`, `--gate panel`, `--cascade`) default off; a bare invocation stays byte-identical. They are armed in ES.12 and ES.13.
+
+## 6. Not in this plan
+
+Moved verbatim to the [parked file](../archived-plans/master_plan-parked-2026-12.md), each group with its re-entry trigger:
+
+| Group | Steps | Why | Re-entry |
+|---|---|---|---|
+| Regrouped into Phase C | T.1, T.2.1, T.3, T.4, T.7–T.11 | Their text is evidence for CC.1–CC.4 | Already covered |
+| Replaced | ES.9 | The two-look gate and confirmation replace it (P3) | None |
+| Evidence layer | EI.0–EI.4, EI.6, EI.13 | Replay-based diagnosis (DX.1) is the diagnosis input; these served the mirror-match proposer | If ES.12 shows the proposer lacks per-game provenance |
+| PPO track | M1, 6.1–6.3, E.0–E.5, ER.8, T.12 | Held under PPO.0's disposition | PPO.0 records `re-enter` |
+| Evolution lines | EL.7, ER.5, ER.6, ER.7 | Parked until Stage 1 passes (T5) | Stage 1 passes |
+| Diversification | K.1–K.5, G.1–G.4, H.0–H.5, I.1, J.1 | No near-term path; opponent variety comes from the built-in AI's builds and a later bot panel; the mini-game question is answered by Phase B | Stage 2 |
+| Experts and pretraining | O.0–O.3, P.1 | Parked by D12 | Stage 1 passes |
+| Process research | Q.0–Q.5, S.1, S.2, S.4 | Not bot work | Operator request |
+| Dropped as duplicate or superseded | EI.5, EI.7–EI.12, EI.14, M2, E.6, 7.6, L.0–L.2, M.1, ER.9 | Scored-code capture, the snapshot tool or the viewer already cover them, or no consumer exists | None; text kept on file |
+| Done | ES.14, VW.0, EH.3, EH.6–EH.9, BL.1 | Finished November 2026 | — |
+
+Later options with no steps yet:
+
+- **External opponent panel (Stage 5).** python-sc2 example bots, sharpy-sc2 dummies and the ares example bot run through the existing runner on WSL SC2 4.10, with AI Arena ladder maps. Source: [SC2 bot ecosystem findings](../investigations/self-improve-2026-12-05/03-sc2-bot-ecosystem.md).
+- **Engage-or-retreat predictor.** Trained from a scenario "fight lab", replacing the supply-ratio rule; later the teacher for a narrow PPO role.
+- **Deleting unused evolve code** (P5): revisit after Phase G.
+
+The complete pre-slim plan, including every section of decision history and migration provenance, is preserved byte for byte in [master_plan-pre-slim-2026-12-05.md](../archived-plans/master_plan-pre-slim-2026-12-05.md).
+
+## 7. Tests, validation and safety
+
+- Code steps keep their review flags, an integration test through the production caller, and tests that pin default behaviour. Re-measure the baseline on the actual worktree.
+- Commands: `uv run pytest`, `uv run ruff check .`, `uv run mypy src bots --strict`, and `uv run mypy <script> --strict` for each new script (`scripts/evolve.py` has a pre-existing 3-error baseline). Frontend, where touched: `npm run test:run`, lint, typecheck, build.
+- Offline proof never closes a live gate. A recorded negative result (`REJECT`, `TARGET-UNMET`, "no detectable effect") is a valid outcome and is not rerun on new games.
+- Every new metric is calibrated before it is trusted: scenarios against ideal and stand-still controllers (SH.3), the report against all-win and all-loss fixtures (ES.3), the gate against a known-weak candidate (ES.12).
+- One evolve, scoreboard or scenario run at a time per substrate; they share one pointer and the SC2 clients. Use `--generations 0` for soaks. Do not kill SC2 by hand.
+- No autonomous merges and no recurring jobs are added by this plan.
+
+## 8. Risks and open questions
+
+| Item | Consequence | Mitigation or owner | Blocking |
+|---|---|---|---|
+| Scenario runtime and repeatability are estimates | The suite may be slower or flakier than planned | SH.3 measures both; its reassessment rule applies | Yes, for Phase C |
+| A fixed seed may not make the built-in AI repeat its choices | "Sealed" means a fixed schedule, not identical games | Recorded per row; reports say so | No |
+| Linux 4.10 replays may not parse or open on Windows | DX.1 and ES.11 lose their input on one substrate | DX.1's first check; ES.1's replay check | Yes, for DX.1 |
+| The process-level shim for AI build and seed may not reach every frozen tree | Scoreboard rows lack build control for some versions | ES.2 build-time check on v0 and v13 | No |
+| Scenario margins differ between 4.10 and the Windows build | A fix passes on WSL and misbehaves on Windows | Behaviour predicates with clear margins; Stage scoreboards on Windows | No |
+| The built-in AI is a narrow target | The bot may overfit its builds | Explicit build rotation now; the external bot panel later | No |
+| Hand fixes may not move the win rate | Phase C ends with a recorded failure | CC.5 records it; DX.1 then drives the next choice | No |
+| 300 reference games cost about 3 hours per new champion | Fewer candidate decisions that week | Confirmation games seed the next reference | No |
+| WSL environment drift since April | Runs fail | ES.1 | Yes, for ES.4 and SH.3 |
+
+## 9. Pointers
+
+- Seeds: [evolve-for-strength](../seeds/evolve-for-strength.md), [ppo-direction](../seeds/ppo-direction.md), [strength-viewer](../seeds/strength-viewer.md), [jev-harvest](../seeds/jev-harvest.md).
+- Review and findings: [docs/investigations/self-improve-2026-12-05/](../investigations/self-improve-2026-12-05/).
+- Lanes: [docs/lanes/README.md](../lanes/README.md). The lane table predates this restructure and needs new rows for the scenario and gate work.
+- Estimates: [build-estimates.md](build-estimates.md) predates the 2026-11-11 reset and this restructure. Rebind after plan-wrap.
+- Operator guides: `docs/operator/`, `docs/operator-gate-runbook.md`, `.claude/rules/wsl-evolve.md`, `.claude/rules/evolve.md`.
+- Earlier source maps: [docs/plan-reconciliation/](../plan-reconciliation/).
+
+## 10. Appendix
+
+### Decision Inventory
+
+Publication 2, 2026-12-05. P = operator pick, D = agent default (open to redline).
+
+| ID | P/D | Choice | Status |
+|---|---|---|---|
+| P1 | P | Release the PPO-first hold; PPO.0 closes after its first measurement | stands |
+| P2 | P | Scenario harness and hand-fixed core before further evolve runs | stands |
+| P3 | P | Two-look panel gate plus weekly confirmation replace the 12-game panel rollback | stands |
+| P4 | P | Slim master; parked, superseded and finished steps moved verbatim to the parked file | stands |
+| P5 | P | Keep the unused lineage, population and fingerprint code for now | stands |
+| SD1 | D | New step prefixes: SH (scenarios), GT (gate), CC (core fixes), DX (diagnosis), TN (tuner) | stands |
+| SD2 | D | Phase order A and B in parallel, then G, C, E, F | stands |
+| SD3 | D | The scoreboard rotates the built-in AI's five named builds in a fixed order and sets the seed from the schedule index | stands |
+| SD4 | D | Candidates are tracked trees `bots/c_<slug>/` with no `VERSION` file, created without moving the pointer | stands |
+| SD5 | D | The fixed-settings change (CC.0) is not gated alone; it ships inside the first core candidate | stands |
+| SD6 | D | The tactical bug steps are regrouped into four fixes (CC.1–CC.4); their original text moves to the parked file | stands |
+| SD7 | D | GPL community libraries are not imported; their ideas are ported | stands |
+| SD8 | D | The evidence-layer steps EI.0–EI.4, EI.6 and EI.13 move to the parked file with a re-entry trigger | stands |
+| SD9 | D | The viewer steps VW.1, VW.2 and VW.4 stay as written; VW.3 is released and also saves the moment for a scenario | stands |
+| SD10 | D | A stage `PASS` is provisional until a second run of the same size passes | stands |
+| SD11 | D | The champion challenge rule (ES.5) is unchanged | stands |
+| SD12 | D | Evolve in gate mode proposes three or four candidates per generation and never moves the pointer itself | stands |
+| SD13 | D | The tuner (Phase F) takes the place of a PPO build phase for now | stands |
+| SD14 | D | Sixteen steps are marked dropped as duplicate or superseded; their text stays in the parked file | stands |
+| SD15 | D | The gate panel runs at Stage 1 difficulty (VeryHard) on headless WSL until Stage 1 passes | stands |
