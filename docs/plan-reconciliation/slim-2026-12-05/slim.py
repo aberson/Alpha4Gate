@@ -1,9 +1,8 @@
 """Assemble the slim master plan (2026-12-05) from the template and the old master.
 
 Run from the repository root:  python docs/plan-reconciliation/slim-2026-12-05/slim.py
-Reads docs/plans/master_plan.md as it was before the restructure (taken from
-`git show master:docs/plans/master_plan.md`, so the script is re-runnable), and writes:
-  docs/archived-plans/master_plan-pre-slim-2026-12-05.md   (byte copy)
+Reads docs/archived-plans/master_plan-pre-slim-2026-12-05.md (the plan before the
+restructure; never rewritten here) and writes:
   docs/archived-plans/master_plan-parked-2026-12.md        (verbatim step blocks, grouped)
   docs/plans/master_plan.md                                (template with verbatim blocks filled in)
 """
@@ -58,10 +57,9 @@ PLACEHOLDER_RE = re.compile(r"^\{\{STEP:([^}|]+)(\|unhold)?\}\}$")
 
 
 def main() -> int:
-    raw = subprocess.run(
-        ["git", "show", "master:docs/plans/master_plan.md"],
-        cwd=ROOT, check=True, capture_output=True,
-    ).stdout
+    # The pre-slim master is the fixed input. (Before the branch landed this was
+    # `git show master:docs/plans/master_plan.md`; master now holds the slim plan.)
+    raw = PRE.read_bytes()
     eol = "\r\n" if b"\r\n" in raw else "\n"
     old = raw.decode("utf-8").replace("\r\n", "\n")
 
@@ -143,7 +141,6 @@ def main() -> int:
     if missing or twice:
         raise SystemExit(f"routing error: missing={missing} twice={twice}")
 
-    PRE.write_bytes(raw)
     PARKED.write_bytes(parked_text.replace("\n", eol).encode("utf-8"))
     MASTER.write_bytes(master_text.replace("\n", eol).encode("utf-8"))
     new_ids = STEP_RE.findall(master_text)

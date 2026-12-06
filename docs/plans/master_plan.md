@@ -175,7 +175,7 @@ Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes 
 - **Status:** PENDING
 - **Problem:** Every behaviour change is judged by full games that take 2.2 minutes each and are mostly noise. Nothing can set up one situation and check what the units do.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #391
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** new `src/orchestrator/scenario.py` (spec schema, order-log rows, pass predicates, result rows), new `scripts/scenario_worker.py` (one scenario per subprocess, launched by path), new `scripts/scenario_controllers.py` (scripted opponents and the three anchor controllers), new `scripts/scenario.py` (`run`, `list` subcommands), new `tests/test_scenario.py`
 - **Produces:** `uv run python scripts/scenario.py run --version <v|candidate> --spec <file|suite> [--variants N] [--anchors] [--concurrency K] [--out DIR]`. The worker imports the version's `Alpha4GateBot` in its own subprocess and subclasses it, so no tree is edited. For the first steps the subclass issues debug commands (`debug_create_unit`, `debug_kill_unit`, `debug_set_unit_value`, `debug_all_resources`, `debug_fast_build`) and then hands control to the real `on_step`. It overrides `_maybe_resign`, runs the bot in rules mode, and can pin the strategic state through `DecisionEngine.set_command_override`, which expires after its duration, so the worker re-arms it before expiry. It sets isolated `DATA_DIR`, `LOG_DIR` and `REPLAY_DIR` per run. The opponent is a second scripted burnysc2 bot (hold position, attack-move to a point, focus a target, or idle). Each step the worker logs, per unit: order type, order target, health, position and weapon cooldown. Predicates read that log, never the bot's own claims. A spec names the map, both sides' units, the pinned state, the time limit and the pass rule. `--anchors` runs three reference controllers on the same spec: scripted ideal play, stand still, and plain attack-move. The game seed and `PYTHONHASHSEED=0` are set for every run. A scenario is a two-bot game, so each run starts two SC2 processes; `--concurrency 4` means eight. `scenario.py run` takes a machine-wide lock file and refuses, with a stable error code, to start while another scenario job holds it.
@@ -187,7 +187,7 @@ Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes 
 - **Status:** PENDING
 - **Problem:** The tactical bugs T.1–T.11 are described in prose and April observations. None has a repeatable test, so nobody knows which still happen or when one is fixed.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #392
 - **Flags:** --reviewers code
 - **Files:** new `scenarios/tactical/*.json` (one spec per bug, three or more variants each), new `scenarios/tactical/suite.json` (per spec: file, the T step it covers, its variants), `tests/test_scenario.py`
 - **Produces:** specs for the nine scenario-testable bugs, each with a pass rule on actual unit orders and at least three variants (positions moved by up to 3 tiles, counts by up to 20%, two maps where terrain is not the subject): T.10 army idles in the enemy base (S1), T.2.1 walk up or bleed at a ramp (S2), T.4 engage producers before their spawns (S3), T.7 melee units reissue orders instead of attacking, T.11 reinforcements join a fight in progress, T.3 tech structures on low ground, T.8 structures in the mineral line, T.9 natural has static defence by a set time, and T.1's behaviour at maximum supply with an enemy in the main. The sketches for S1–S3 and the table for the rest are in the [diagnosis and scenarios findings](../investigations/self-improve-2026-12-05/05-diagnosis-and-scenarios.md). Predicates describe behaviour with clear margins (walked up, disengaged, focused the producer), not narrow wins, because WSL runs 2019 balance and Windows runs the current patch. T.12 (Archon morph in hybrid mode) has no scenario and stays in the parked file with the PPO steps.
@@ -199,7 +199,7 @@ Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes 
 - **Status:** PENDING
 - **Problem:** A scenario that a do-nothing controller passes, or that scripted ideal play fails, proves nothing. The runtime and repeatability are estimates until measured.
 - **Type:** operator
-- **Issue:** not yet assigned
+- **Issue:** #393
 - **Files:** none authored; generated `data/scenarios/sh3/`; record in `docs/soak-test-runs/scenario-calibration-<date>.md`
 - **Produces:** a calibration record: per spec, the three anchor results, the v13 and v0 results, the runtime, and the spread over ten repeats of three specs. It also gives a disposition for every T step: `reproduces`, `not observed` or `no valid scenario`.
 - **Done when:** run from PowerShell and observe:
@@ -229,7 +229,7 @@ Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes 
 - **Status:** PENDING
 - **Problem:** The only gate today is a mirror match decided by a majority of 5–9 games, which a no-better candidate passes half the time. The planned 12-game panel rollback would catch about 29% of 10-point regressions. Hand fixes, evolve output and tuned settings have no common gate at all.
 - **Type:** code
-- **Issue:** not yet assigned (replaces ES.9, #375)
+- **Issue:** #394 (replaces ES.9, #375)
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `src/orchestrator/gate_stats.py` (two-look thresholds), `src/orchestrator/scoreboard.py` (reference pool, `candidate_digest`, pooled candidate rows), `scripts/scoreboard.py` (`reference` and `gate` subcommands), new `scripts/candidate.py` (`new` subcommand), `tests/test_gate_stats.py`, `tests/test_scoreboard.py`
 - **Produces:**
@@ -246,7 +246,7 @@ Status PENDING can still have dependencies. An amendment dated 2026-12-05 takes 
 - **Status:** PENDING
 - **Problem:** The two-look gate is a screen: a no-better candidate still passes about one time in five. Promotion needs a second, stricter test, and it must ship the bytes that were scored.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #395
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `src/orchestrator/gate_stats.py` (sequential test), `src/orchestrator/scoreboard.py`, `scripts/scoreboard.py` (`confirm` and `promote` subcommands), `tests/test_gate_stats.py`, `tests/test_scoreboard.py`
 - **Produces:**
@@ -265,7 +265,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** v13 draws ten attack, retreat and defence numbers at random every game, so no two scored games test the same bot, and a fix cannot be told apart from a lucky draw.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #396
 - **Flags:** --reviewers code --isolation worktree
 - **Files:** new tree `bots/c_core/` (from v13 by `scripts/candidate.py new core --from v13`), `bots/c_core/army_coherence.py`, `bots/c_core/bot.py`, new `bots/c_core/data/bot_settings.json`, `.gitignore` (add `!/bots/*/data/bot_settings.json`; today `/bots/*/data/**` would ignore the file), `src/orchestrator/scoreboard.py` (the setting-name constants), new `tests/test_bot_settings.py`
 - **Produces:** the candidate reads its numbers from one settings file, named by the environment variable `A4G_BOT_SETTINGS` and defaulting to `Path(__file__).parent / "data" / "bot_settings.json"` (never `get_data_dir()` or `DATA_DIR`, which resolve to the pointer's tree or the run directory). The defaults are: each float at the midpoint of today's range, `max_defenses` at the middle integer of its range, `retreat_to_staging` false. No value is drawn at random. The loaded values and their hash are written to the game log under `bot_settings` and `bot_settings_sha256`, where the scoreboard row picks them up (ES.2). The variable name and the two log keys are constants in `src/orchestrator/scoreboard.py`; a bot tree does not import `orchestrator.scoreboard`, so a test asserts the tree's literals equal them.
@@ -277,7 +277,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** v13 orders every unit onto one map-wide focus target without checking that the unit can attack it or reach it. Zealots get sent at air units, armies ignore the units producing the enemy's swarm, and an army that has won stands idle beside the last buildings. Covers T.4, T.7, T.10 and part of T.11.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #397
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `bots/c_core/` micro and army modules (re-derive at build time), their tests, new `scenarios/tactical/focus-air.json` (Zealots and Stalkers with a Medivac as the focus target), other scenario specs only where SH.3 returned one for repair
 - **Produces:** each unit picks its own target from enemies it can attack (ground or air capability) that are within weapon range plus a small margin, ranked by a producer-first priority table. With none in range it attack-moves toward the squad target. When the squad target holds no enemy units, the army attack-moves to the nearest known enemy structure, then to unscouted expansions. Stutter-step applies only while a unit's weapon is on cooldown. Reinforcements at the rally join a fight in progress.
@@ -289,7 +289,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Tech structures end up on low ground and production structures inside the mineral line. Covers T.3 and T.8, and gives T.9 its defence positions.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #398
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** new `bots/c_core/placement.py`, the macro and build call sites (re-derive at build time), tests
 - **Produces:** at game start the bot computes, per owned base, a grid of 3×3 and 2×2 slots that excludes the mineral and gas area and the ramp. Tech structures use main-base slots only; production uses the main or the natural; each base has static-defence slots. A slot is reserved when a probe is sent to build. The solver is plain Python over `game_info.placement_grid`.
@@ -301,7 +301,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** The army takes damage at the bottom of a ramp without dealing any, rallies on low ground, and leaves the natural without defence. Covers T.2.1 and T.9.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #399
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `bots/c_core/` rally, engage and fortification modules (re-derive at build time), tests
 - **Produces:** at a defended ramp the army either commits up the ramp or disengages out of range; it does not stand and bleed. The rally point is on high ground when one is available. Each new expansion gets static defence on its CC.2 slots by a set time.
@@ -313,7 +313,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** At maximum supply the bot attacks regardless of what is in its own base or what it faces. Covers T.1.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #400
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `bots/c_core/` decision engine and coherence modules (re-derive at build time), `bots/c_core/data/bot_settings.json`, tests
 - **Produces:** the override yields to defence when enemy units are in the main, and an engage estimate (own army value against the visible enemy's, by capability) replaces the bare supply test. Its threshold is a named setting in the settings file.
@@ -325,7 +325,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Scenario passes show the misbehaviour is gone. They do not show the bot wins more games.
 - **Type:** wait
-- **Issue:** not yet assigned
+- **Issue:** #401
 - **Files:** generated `data/scoreboard/`; record in `docs/soak-test-runs/core-candidate-<date>.md`
 - **Produces:** gate verdicts for `bots/c_core` after CC.1 and again after each later CC step lands, one confirmation, and either a promoted version or a recorded failure. Verdicts on intermediate trees are recorded only: only the tree containing CC.1–CC.4 goes to `confirm` and `promote`, and `c_core` is not dropped before this step ends. If the step ends in a recorded failure, `scripts/candidate.py new tune --from c_core` is run before `c_core` is dropped, so Phase F keeps a tree with the settings loader.
 - **Done when:** the incumbent reference exists (`scripts/scoreboard.py reference --version v13 --stage 1 --games 300`, about 3 hours at four parallel games); each gate run is recorded with its look-1 and look-2 counts; a `PASS` goes to `confirm`; a confirmed candidate is promoted with `promote` and committed. `REJECT` and a failed confirmation are valid recorded outcomes and are not rerun on new games; the record then names which fix is suspected and what the next scenario should cover. The step ends when the tree containing CC.1–CC.4 has been gated and either promoted or recorded as failed, or when the operator closes Phase C early.
@@ -349,7 +349,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** The improvement proposer invents ideas with almost no evidence. The bot's logs record no enemy data, positions or result, and an earlier attempt to predict outcomes from log features scored at chance.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #402
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** new `src/orchestrator/diagnose.py`, new `scripts/diagnose.py` (`report` subcommand), new `tests/test_diagnose.py`, `pyproject.toml` only if a replay parser is added
 - **Produces:** `uv run python scripts/diagnose.py report --run DIR` reads the replays of a scoreboard run and computes, per game, a set of rule detectors: seconds supply-blocked, time of the second Nexus, minerals floated, army value lost against killed per fight, workers lost to harassment, and failure to end a won game. It ranks each detector by how much more often it fires in losses than in wins, with an interval, per opponent race. The output is `diagnosis.json` and `diagnosis.md` beside the scoreboard report. `mpyq` (locked through burnysc2) unpacks a replay but does not decode its events, and `bots/v13/replay_parser.py` reads game logs only, so an event decoder is added: `s2protocol`, Blizzard's own MIT-licensed replay decoder. It may not carry a protocol for SC2 build 98310; if so, the step records that and reports Windows detectors as unsupported instead of guessing. `pyproject.toml` and `uv.lock` belong to the main lane.
@@ -411,7 +411,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Every proposal goes straight to full games, including ones that change nothing or break the bot.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #403
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `src/orchestrator/evolve.py` (`generate_pool`, the apply step), `scripts/evolve.py` (`--cascade` flag, default off), `tests/test_evolve_cli.py`
 - **Produces:** with `--cascade`, a tactical proposal must name a scenario spec that fails on the parent, and each proposal edits one named function or settings block. A candidate then passes, in order: the existing static and null-diff screens; its named scenario turning green with no new suite failure; one smoke game against the Easy built-in AI. Only then does it reach the gate. A strategic or macro proposal with no possible scenario may skip the scenario tier, and the record says so.
@@ -465,7 +465,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** The rule stack holds dozens of hand-picked thresholds. v13 has varied ten of them at random since April without recording the result beside the draw, so nothing was learned.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #404
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** `scripts/scoreboard.py` (`screen` subcommand), `src/orchestrator/scoreboard.py`, new `scripts/tune.py` (`fit` subcommand), tests
 - **Produces:** the screened tree must contain CC.0's settings loader: the promoted champion if CC.5 promoted, otherwise the `c_tune` tree CC.5 left behind (v13 ignores the settings variable). `scoreboard.py screen --candidate <tree> --games 600 --difficulty 7` plays the candidate with a different settings file per game (passed through `A4G_BOT_SETTINGS` in the schedule entry's environment, ES.2), drawn by Latin hypercube over each setting's range widened by 30%, and records the settings in each row. `tune.py fit --run DIR` fits a logistic model (settings plus opponent race) and writes the fitted best settings file and each setting's slope with its standard error.
@@ -477,7 +477,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Only games can show which numbers matter.
 - **Type:** wait
-- **Issue:** not yet assigned
+- **Issue:** #405
 - **Files:** generated `data/scoreboard/screen-<date>/`; record in `docs/soak-test-runs/settings-screen-<date>.md`
 - **Produces:** a 600-game screen of the current champion's candidate tree (200 per race, about 6 hours at four parallel games), the fit, and a gate and confirmation of the fitted settings as a candidate.
 - **Done when:** the record lists each setting's slope and standard error. If no slope exceeds two standard errors, the result is "no detectable effect" and the step ends there. Otherwise a candidate is made with `scripts/candidate.py new tune --from <the screened tree>` (or `c_tune` itself is used), the fitted file replaces its `data/bot_settings.json`, and it is judged by GT.1 and GT.2 like any candidate.
@@ -488,7 +488,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Every game plays the same four-Gateway opening: no `data/build_orders.json` exists, so `_load_build_order` in the runner always falls back to `default_4gate`. The files under `data/build_orders/` are labels for the PPO feature vector only and do not drive play.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #406
 - **Flags:** --reviewers deep --isolation worktree
 - **Files:** the champion's candidate tree: its runtime build-order file and the selection call site (re-derive at build time), new `scenarios/macro/opening.json` (the opponent is the idle controller with one unit; pass rule, read from the unit log: every structure and unit the opening's last step requires exists by a stated game time), tests
 - **Produces:** three or four openings (the current four-Gateway, a two-Gateway expand, a three-Gateway Blink, a Robotics expand), and a chooser that picks per game by the opponent's race from recorded win counts (Thompson sampling), stored in the settings file. With one opening configured the bot plays exactly as before.
@@ -500,7 +500,7 @@ Each CC step is built in the candidate tree `bots/c_core/` (created in CC.0), ag
 - **Status:** PENDING
 - **Problem:** Only games can show whether an opening beats the four-Gateway against each race.
 - **Type:** wait
-- **Issue:** not yet assigned
+- **Issue:** #407
 - **Files:** generated `data/scoreboard/openings-<date>/`; record in `docs/soak-test-runs/openings-screen-<date>.md`
 - **Produces:** a fixed-allocation screen (4 openings × 3 races × 50 games at VeryHard) and a gate and confirmation of the per-race best as a candidate.
 - **Done when:** the record gives each opening's rate per race with intervals. With 50 games per cell the error on a difference is about 10 points, so this is a screen: if no opening leads the four-Gateway by 10 points in any race, the result is recorded and the step ends. Otherwise a candidate (`scripts/candidate.py new openings --from <champion>`) with the per-race choice in its settings file is judged by GT.1 and GT.2, which decide.
@@ -591,7 +591,7 @@ powershell -File scripts/launch-strength-viewer.ps1 -P1 v13 -P2 v0 -Map Simple64
 - **Status:** PENDING
 - **Problem:** Default games never consult the PPO policy, PPO-only play was a dead end, and no checkpoint has been measured against a fixed panel. The planned PPO spike needed about 1,800 training games, and its 120 evaluation games could only detect a gain of about 18 points.
 - **Type:** operator
-- **Issue:** not yet assigned
+- **Issue:** #408
 - **Files:** none authored; record in `docs/soak-test-runs/ppo-p1-<date>.md`
 - **Produces:** the P1 measurement: v13 in rules mode against v13 in hybrid mode on the scoreboard (90 games, 15 per race per mode, VeryHard, on Windows, as two runs: `uv run python scripts/scoreboard.py run --versions v13 --decision-mode rules --difficulty 7 --races zerg,terran,protoss --games-per-race 15 --out data/scoreboard/ppo-p1-rules` and the same with `--decision-mode hybrid --model-path <checkpoint> --out data/scoreboard/ppo-p1-hybrid`, with the checkpoint named in the record), and a recorded disposition. It also records the operator's yes or no, with a one-line reason, on Jev's legal-moves graph as a control surface (T4).
 - **Done when:** the record gives both rates with intervals and one of two dispositions: `hold` (the held PPO steps stay in the parked file) or `re-enter` (a PPO checkpoint becomes a candidate judged by GT.1 and GT.2 like any other). No PPO build phase is planned from this step (P1, 2026-12-05).
@@ -605,7 +605,7 @@ powershell -File scripts/launch-strength-viewer.ps1 -P1 v13 -P2 v0 -Map Simple64
 - **Status:** PENDING
 - **Problem:** `CLAUDE.md` still says "Next is ES.0", that ES.6–ES.13 are held, that evolve hardening is in progress and that the design is in "§17"; `.claude/rules/evolve.md` still says `EVO_AUTO` sweeps the whole index (fixed by EH.8); the lane table has no owner for the scenario, gate, candidate or tuner files, and it hands `src/orchestrator/scoreboard.py` to the evolve lane after ES.3 although five later steps edit it.
 - **Type:** code
-- **Issue:** not yet assigned
+- **Issue:** #409
 - **Flags:** --reviewers code
 - **Files:** `CLAUDE.md` ("Current state", "Commands"), `.claude/rules/evolve.md`, `docs/lanes/README.md`, `docs/wiki/index.md`
 - **Produces:** a "Current state" section of about 15 lines that points at §1 of this plan; a commands block without the deprecated `evolve --viewer` line; a corrected pre-launch rule; lane rows that give every new path in this plan exactly one owner (`scenarios/`, `scripts/scenario*.py`, `src/orchestrator/scenario.py`, `scripts/candidate.py`, `bots/c_*/`, `src/orchestrator/diagnose.py`, `scripts/diagnose.py`, `scripts/tune.py`) and say which lane holds `scoreboard.py` and `gate_stats.py` through GT.1, GT.2, ES.10 and TN.1.
