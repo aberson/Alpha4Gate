@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Alpha4Gate: a better self-improvement pipeline (2026-12-05)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1d1b; --mut:#5d5b55; --line:#d9d5cb; --card:#ffffff; --acc:#1f5f8b; --good:#2d6a3e; --warn:#9a5b00; --bad:#9b2c2c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8e6e1; --mut:#a5a299; --line:#34383e; --card:#1e2125; --acc:#7fb8e0; --good:#7cc491; --warn:#e0b060; --bad:#e58a8a; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.55 "Segoe UI", system-ui, sans-serif; margin:0; }
+  main { max-width:980px; margin:0 auto; padding:32px 24px 80px; }
+  h1 { font-size:28px; margin:0 0 4px; } h2 { font-size:21px; margin:40px 0 10px; padding-top:14px; border-top:1px solid var(--line); } h3 { font-size:17px; margin:22px 0 6px; }
+  p.sub { color:var(--mut); margin:0 0 20px; }
+  table { border-collapse:collapse; width:100%; margin:10px 0 16px; font-size:14.5px; }
+  th, td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+  th { background:var(--card); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 18px; margin:12px 0; }
+  .lead { border-left:4px solid var(--acc); }
+  .good { color:var(--good); font-weight:600; } .warn { color:var(--warn); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  code { font-family:Consolas, monospace; font-size:13.5px; background:var(--card); border:1px solid var(--line); border-radius:3px; padding:0 4px; }
+  nav a { margin-right:14px; color:var(--acc); } a { color:var(--acc); }
+  svg text { font-family:"Segoe UI", system-ui, sans-serif; fill:var(--fg); }
+  svg .box { fill:var(--card); stroke:var(--acc); stroke-width:1.5; } svg .gate { fill:var(--card); stroke:var(--warn); stroke-width:1.5; } svg .side { fill:var(--card); stroke:var(--line); stroke-width:1.5; stroke-dasharray:5 4; }
+  svg .arr { stroke:var(--mut); stroke-width:1.6; fill:none; } svg .small { font-size:11.5px; fill:var(--mut); }
+  li { margin:3px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Alpha4Gate: a better self-improvement pipeline</h1>
+<p class="sub">Review of the current plan and six Opus investigations, 2026-12-05. Nothing in the plan or the code was changed.</p>
+<nav><a href="#bottom">Bottom line</a><a href="#now">What is there now</a><a href="#found">Findings</a><a href="#loop">Proposed loop</a><a href="#plan">Consolidated plan</a><a href="#decide">Decisions</a><a href="#caveats">Caveats</a></nav>
+
+<h2 id="bottom">Bottom line</h2>
+<div class="card lead">
+<p><strong>The direction (measure strength on a fixed scoreboard) is right. The engine behind it should change.</strong> The current loop asks a model for ten ideas and judges each with a handful of noisy mirror games. The record shows that this has not produced a measurably stronger bot. Five independent investigations point at the same replacement:</p>
+<ol>
+<li><strong>Measure first</strong> on the built-in-AI scoreboard, with the opponent's build and seed recorded and the bot's own random thresholds switched off for new versions.</li>
+<li><strong>Test behaviours in seconds, not games.</strong> Build a scenario harness that sets up one situation and checks what the units actually do.</li>
+<li><strong>Fix the combat and placement core directly</strong> against those scenarios. This is ordinary engineering and is likely the largest strength gain available.</li>
+<li><strong>Judge every candidate the same way</strong>, on the built-in-AI panel, with a two-look gate and a weekly confirmation, and promote the exact code that was scored.</li>
+<li><strong>Then point the loop at evidence:</strong> diagnose losses, turn the top cause into a failing scenario, fix it, confirm. Add number tuning and opening selection as the "learning" part.</li>
+</ol>
+<p>PPO should stop blocking the loop repairs. It stays as a later, narrow option.</p>
+</div>
+
+<h2 id="now">What is there now</h2>
+<h3>The plan</h3>
+<p>One master file of 2,832 lines. 98 steps are outstanding: 26 pending, 23 held, 49 parked. 59 steps have no finish condition written.</p>
+<table>
+<tr><th>Group</th><th>Steps</th><th>State today</th></tr>
+<tr><td>Scoreboard</td><td>ES.1 to ES.5</td><td>Pending and ready</td></tr>
+<tr><td>Evolve for strength</td><td>ES.6 to ES.13</td><td>Held behind "PPO first"</td></tr>
+<tr><td>PPO</td><td>PPO.0 and 14 older steps</td><td>PPO.0 pending, the rest held under it</td></tr>
+<tr><td>Viewer</td><td>VW.1 to VW.4</td><td>Pending (VW.3 parked)</td></tr>
+<tr><td>Evolve hardening</td><td>EH</td><td>Code done; one operator check left</td></tr>
+<tr><td>Evidence layer</td><td>EI</td><td>6 pending, 8 parked</td></tr>
+<tr><td>Tactical bugs</td><td>T.1 to T.12</td><td>10 pending, no owner</td></tr>
+<tr><td>Research and diversification</td><td>G, H, I, J, K, L, M, O, P, Q, S, EL, ER</td><td>About 50 parked</td></tr>
+</table>
+
+<h3>What the evolve loop has achieved</h3>
+<table>
+<tr><th>Measure</th><th>Result</th></tr>
+<tr><td>Candidates against their parents, all runs</td><td>660 wins, 709 losses, 11 draws (48.2%) over 238 scored proposals</td></tr>
+<tr><td>Proposals that passed the fitness gate</td><td>96 of 212 (45%), about what no-effect proposals would score</td></tr>
+<tr><td>v13 against v0 on the built-in AI</td><td>Both about 40% at VeryHard; the samples cannot separate them</td></tr>
+<tr><td>Where promoted ideas came from</td><td>About 15 of 25 promoted titles are from one file of 10 favourite ideas, retried until one passed</td></tr>
+<tr><td>Lineage integrity</td><td>The manual v3 fold dropped v1 and v2; v4 skipped the fitness test; v12 partly undid v11; v13 re-promoted v8's idea</td></tr>
+<tr><td>Last promotion</td><td>2026-05-07</td></tr>
+</table>
+<p>Two code facts explain part of the noise. I checked both myself.</p>
+<ul>
+<li><strong>Random thresholds every game.</strong> <code>bots/v13/bot.py:251</code> builds the army manager with no seed, and that class draws ten attack, retreat and defence numbers at random per game. Every scored game has been a slightly different bot.</li>
+<li><strong>The opponent's build is never set.</strong> The game library accepts an AI build (Rush, Timing, Power, Macro, Air) and a random seed. The project's runners pass neither. The plan's statement that no such parameter exists is wrong.</li>
+</ul>
+
+<h2 id="found">What the six investigations found</h2>
+<table>
+<tr><th>Investigation</th><th>Headline</th><th>Most useful detail</th></tr>
+<tr><td>1. LLM program evolution</td><td>Systems like FunSearch and AlphaEvolve depend on cheap evaluation. What survives here is a cheap-test cascade, an archive of exact diffs, and narrow edits.</td><td>Run 3 or 4 full-game candidates a night at 30 to 40 games each, not 10 at 5 games. A 2026 preprint reports coding agents writing SC2 controllers that beat the built-in AI when they can run the game and test scenarios themselves.</td></tr>
+<tr><td>2. Noisy evaluation</td><td>Stop judging in mirror self-play. Score candidates on the built-in-AI panel against a pooled reference of 300 or more incumbent games.</td><td>Two-look gate: reject at 20 games unless at or above the incumbent; pass at 60 only if 5 points above. A no-better candidate passes 22% of the time instead of 50%. About 43 games per decision.</td></tr>
+<tr><td>3. SC2 bot ecosystem</td><td>Fix v13's combat and placement core by hand before running any more self-improvement.</td><td>v13 sends every unit at one map-wide target without checking the unit can hit it. A targeting fix (2 to 4 days) and precomputed build slots (3 to 5 days) would likely remove six of the listed tactical bugs.</td></tr>
+<tr><td>4. Learning on one machine</td><td>Learning belongs around the rule stack as a tuner and selector, not as a policy inside it.</td><td>The planned PPO spike needs about 1,800 training games, and its 120 evaluation games can only detect a gain of about 18 points or more. Number tuning and opening selection fit the budget.</td></tr>
+<tr><td>5. Diagnosis and scenarios</td><td>Build a scenario harness first: spawn one situation, check the units' actual orders.</td><td>Estimated 10 to 30 seconds a run. 8 of the 10 open tactical bugs could be closed on scenarios alone. The bot's logs hold no enemy data, positions or result, so loss diagnosis has little input today.</td></tr>
+<tr><td>6. Internal audit</td><td>The loop has never shown a promotion made the bot stronger.</td><td>Plan sort: 18 keep, 29 depend on direction, 35 archive, 16 drop. The master can shrink to about 600 lines.</td></tr>
+</table>
+
+<h3>Where they disagree, and how I would settle it</h3>
+<table>
+<tr><th>Question</th><th>Views</th><th>Recommendation</th></tr>
+<tr><td>The promotion gate</td><td>Three reports keep the planned 12-game panel rollback (ES.9). The statistics report computed that it catches only 29% of 10-point regressions.</td><td>Replace it with the two-look gate and weekly confirmation. The other reports did not compute the numbers.</td></tr>
+<tr><td>Tactical bugs: fix by hand, or harness first?</td><td>Report 3 says fix the core now. Report 5 says build the harness first.</td><td>Harness first (4 to 5 days), then the fixes. The harness is what proves each fix and keeps it fixed.</td></tr>
+<tr><td>PPO first</td><td>Report 4 disagrees with the 2026-11-16 ordering. The others call it unaffected.</td><td>Release the hold. Finish PPO.0's small first measurement and record it. A PPO checkpoint is later judged by the same gate as any other candidate.</td></tr>
+<tr><td>Community libraries</td><td>The useful ones are GPL-3.0 and support Python 3.13 at most. This repo is MIT and its dev environment is 3.14.</td><td>Port the ideas; do not import the libraries.</td></tr>
+</table>
+
+<h2 id="loop">Proposed loop</h2>
+<svg viewBox="0 0 940 470" width="100%" role="img" aria-label="Proposed improvement loop flowchart">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--mut)"/></marker></defs>
+  <rect class="box" x="20" y="30" width="190" height="70" rx="8"/><text x="115" y="58" text-anchor="middle" font-size="14" font-weight="600">1. Scoreboard games</text><text class="small" x="115" y="78" text-anchor="middle">built-in AI, 3 races, set builds</text><text class="small" x="115" y="92" text-anchor="middle">replays and bot settings saved</text>
+  <rect class="box" x="260" y="30" width="190" height="70" rx="8"/><text x="355" y="58" text-anchor="middle" font-size="14" font-weight="600">2. Diagnose losses</text><text class="small" x="355" y="78" text-anchor="middle">detectors ranked by how much</text><text class="small" x="355" y="92" text-anchor="middle">more they fire in losses</text>
+  <rect class="box" x="500" y="30" width="190" height="70" rx="8"/><text x="595" y="58" text-anchor="middle" font-size="14" font-weight="600">3. Failing scenario</text><text class="small" x="595" y="78" text-anchor="middle">spawned units, pass rule on</text><text class="small" x="595" y="92" text-anchor="middle">actual orders, seconds to run</text>
+  <rect class="box" x="730" y="30" width="190" height="70" rx="8"/><text x="825" y="58" text-anchor="middle" font-size="14" font-weight="600">4. Fix against it</text><text class="small" x="825" y="78" text-anchor="middle">one function or block;</text><text class="small" x="825" y="92" text-anchor="middle">whole suite stays green</text>
+  <path class="arr" marker-end="url(#a)" d="M210,65 L258,65"/><path class="arr" marker-end="url(#a)" d="M450,65 L498,65"/><path class="arr" marker-end="url(#a)" d="M690,65 L728,65"/>
+  <rect class="gate" x="730" y="170" width="190" height="80" rx="8"/><text x="825" y="198" text-anchor="middle" font-size="14" font-weight="600">5. Two-look panel gate</text><text class="small" x="825" y="218" text-anchor="middle">20 games: at or above incumbent</text><text class="small" x="825" y="232" text-anchor="middle">60 games: 5 points above</text>
+  <path class="arr" marker-end="url(#a)" d="M825,100 L825,168"/>
+  <rect class="gate" x="500" y="170" width="190" height="80" rx="8"/><text x="595" y="198" text-anchor="middle" font-size="14" font-weight="600">6. Weekly confirmation</text><text class="small" x="595" y="218" text-anchor="middle">stack up to 4 passers;</text><text class="small" x="595" y="232" text-anchor="middle">about 100 to 120 games</text>
+  <path class="arr" marker-end="url(#a)" d="M730,210 L692,210"/>
+  <rect class="box" x="260" y="170" width="190" height="80" rx="8"/><text x="355" y="198" text-anchor="middle" font-size="14" font-weight="600">7. Promote exact code</text><text class="small" x="355" y="218" text-anchor="middle">the scored bytes become vN+1;</text><text class="small" x="355" y="232" text-anchor="middle">its games join the reference</text>
+  <path class="arr" marker-end="url(#a)" d="M500,210 L452,210"/>
+  <path class="arr" marker-end="url(#a)" d="M260,210 L115,210 L115,102"/>
+  <text class="small" x="125" y="160">new champion is</text><text class="small" x="125" y="174">scored again</text>
+  <rect class="side" x="20" y="320" width="270" height="110" rx="8"/><text x="155" y="346" text-anchor="middle" font-size="14" font-weight="600">Operator watching</text><text class="small" x="155" y="366" text-anchor="middle">a flagged moment becomes a saved</text><text class="small" x="155" y="380" text-anchor="middle">situation, then a scenario (feeds step 3)</text>
+  <rect class="side" x="335" y="320" width="270" height="110" rx="8"/><text x="470" y="346" text-anchor="middle" font-size="14" font-weight="600">Tuner</text><text class="small" x="470" y="366" text-anchor="middle">fits win rate over the bot's numbers;</text><text class="small" x="470" y="380" text-anchor="middle">picks openings per race by past results.</text><text class="small" x="470" y="394" text-anchor="middle">Its output is a candidate (enters step 5)</text>
+  <rect class="side" x="650" y="320" width="270" height="110" rx="8"/><text x="785" y="346" text-anchor="middle" font-size="14" font-weight="600">Later, optional</text><text class="small" x="785" y="366" text-anchor="middle">external bot panel on Linux SC2;</text><text class="small" x="785" y="380" text-anchor="middle">engage-or-retreat predictor;</text><text class="small" x="785" y="394" text-anchor="middle">narrow PPO judged by the same gate</text>
+  <path class="arr" marker-end="url(#a)" d="M155,320 L155,280 L560,280 L560,102" stroke-dasharray="5 4"/>
+  <path class="arr" marker-end="url(#a)" d="M605,375 L628,375 L628,300 L790,300 L790,252" stroke-dasharray="5 4"/>
+</svg>
+<p><strong>What changes against today:</strong> ideas come from evidence instead of a favourites file; a fix is proven in seconds before it costs games; the gate measures the real target instead of a mirror match; and the code that was tested is the code that ships.</p>
+
+<h2 id="plan">Proposed consolidated plan</h2>
+<table>
+<tr><th>Phase</th><th>Content</th><th>From existing steps</th><th>Rough size</th></tr>
+<tr><td>A. Measure</td><td>Headless check, scoreboard runner and report, Stage 0 baseline, champion check. Set and record AI build, seed, map and the bot's settings in every row. Save every replay. Switch off random thresholds for new versions.</td><td>ES.1 to ES.5, amended</td><td>As planned, plus about 1 day</td></tr>
+<tr><td>B. Scenario harness</td><td>Harness plus a first suite built from the tactical bugs, each spec checked against a known-good and a known-bad controller.</td><td>New. Replaces the mini-game question (H, I, J).</td><td>4 to 5 days</td></tr>
+<tr><td>C. Fix the core</td><td>Combat core (targeting, structure sweep), placement slots, terrain awareness, engage estimate. Each proven on scenarios, then confirmed on the panel.</td><td>T.1 to T.11 regrouped into four steps; ES.11 retargeted to unknown causes</td><td>2 to 3 weeks</td></tr>
+<tr><td>D. One gate for any candidate</td><td>Two-look panel gate, weekly confirmation, exact-code promotion with a persistent archive of diffs and their pooled games.</td><td>ES.7, ES.8 kept; ES.9 replaced</td><td>About 1 week</td></tr>
+<tr><td>E. Evidence-driven loop</td><td>Loss detectors over replays; proposals must arrive with a failing scenario; headless launcher; armed smoke; first soak and Stage 1.</td><td>ES.6, ES.10, ES.12, ES.13 changed; EI.1 to EI.4 kept for provenance</td><td>1 to 2 weeks</td></tr>
+<tr><td>F. Tuner</td><td>One settings file for the bot's numbers, a screening run and a fitted model; three or four openings and a per-race chooser.</td><td>New. Takes the place of the PPO build phase for now.</td><td>About 1 week plus games</td></tr>
+<tr><td>Watching</td><td>Single-bot viewer; flag a moment into a scenario.</td><td>VW.1 kept; VW.3 retargeted to the harness</td><td>As planned</td></tr>
+</table>
+
+<h3>What happens to the existing 98 steps</h3>
+<table>
+<tr><th>Bucket</th><th>Count</th><th>Steps</th></tr>
+<tr><td class="good">Keep</td><td>18</td><td>ES.1 to ES.5, ES.8, ES.9 (reworded), ES.11, nine tactical steps, VW.1</td></tr>
+<tr><td class="warn">Depends on your choices below</td><td>29</td><td>ES.6, ES.7, ES.10, ES.12, ES.13, EH.10; EI.0 to EI.4, EI.6, EI.13; the PPO set; VW.2 to VW.4</td></tr>
+<tr><td>Archive (text moved out verbatim, still on file)</td><td>35</td><td>Evolution lines, pool metadata, other races, mini-games, Hydra, replay pretraining, paper harvest, metric research</td></tr>
+<tr><td class="bad">Drop as duplicate or superseded</td><td>16</td><td>Parked evidence-layer flags, duplicate snapshot steps, advised-loop soak, replay exhibition, one step with no consumer</td></tr>
+</table>
+<p>The dropped steps would still be moved verbatim to the archive file, marked as dropped, so nothing is lost. The slim master would be about 600 lines. Seven sections that record migration history rather than plan would move to the reconciliation folder. The project instruction file's "Current state" section has about ten stale claims and would shrink to about 15 lines.</p>
+
+<h2 id="decide">Decisions I need from you</h2>
+<table>
+<tr><th>#</th><th>Decision</th><th>Recommendation</th></tr>
+<tr><td>1</td><td>Release the "PPO first" hold on the loop repairs, and close PPO.0 after its small first measurement?</td><td>Yes</td></tr>
+<tr><td>2</td><td>Insert the scenario harness and the hand-fixed combat and placement core ahead of any further evolve runs?</td><td>Yes</td></tr>
+<tr><td>3</td><td>Replace the 12-game panel rollback with the two-look gate plus weekly confirmation?</td><td>Yes</td></tr>
+<tr><td>4</td><td>Approve the keep, archive and drop sort, so I can draft the slim master?</td><td>Yes. The draft then goes through plan review, redline and wrap before it replaces the current file.</td></tr>
+<tr><td>5</td><td>Delete or keep the unused lineage, population and fingerprint code (about 1,400 lines, plus about a quarter of the evolve script)?</td><td>Keep for now; decide after phase D shows which paths the new gate uses.</td></tr>
+</table>
+
+<h2 id="caveats">Caveats</h2>
+<ul>
+<li><strong>Checked by me:</strong> the random thresholds, the missing build-order file, the AI build and seed parameters in the game library, and that the "Compiled Agency" preprint exists with the claim in its abstract.</li>
+<li><strong>Not re-derived by me:</strong> the 48.2% and 45% figures, the promotion table and the gate error rates. They come from the audit and statistics agents' own reconstruction and calculations.</li>
+<li><strong>Estimates, not measurements:</strong> the 10 to 30 second scenario runtime; all day counts; the claim that hand fixes will beat the loop.</li>
+<li><strong>Open:</strong> whether a fixed seed makes the built-in AI repeat its choices; whether the preprint's method transfers (only its abstract was read).</li>
+<li>No games were played and no tests were run for this review.</li>
+</ul>
+
+<h3>Source findings (same folder)</h3>
+<p><code>01-llm-program-evolution</code>, <code>02-noisy-evaluation</code>, <code>03-sc2-bot-ecosystem</code>, <code>04-learning-on-one-machine</code>, <code>05-diagnosis-and-scenarios</code>, <code>06-pipeline-and-plan-audit</code>, each with its ranked ideas, rejected ideas and sources. Preprint: <a href="https://arxiv.org/pdf/2609.18996">Compiled Agency (arXiv 2609.18996)</a>.</p>
+</main>
+</body>
+</html>

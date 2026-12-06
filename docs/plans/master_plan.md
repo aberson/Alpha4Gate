@@ -716,7 +716,7 @@ Publication 2, 2026-12-05. P = operator pick, D = agent default (open to redline
 | P3 | P | Two-look panel gate plus weekly confirmation replace the 12-game panel rollback | stands |
 | P4 | P | Slim master; parked, superseded and finished steps moved verbatim to the parked file | stands |
 | P5 | P | Keep the unused lineage, population and fingerprint code for now | stands |
-| SD1 | D | New step prefixes: SH (scenarios), GT (gate), CC (core fixes), DX (diagnosis), TN (tuner) | stands |
+| SD1 | D | New step prefixes: SH (scenarios), GT (gate), CC (core fixes), DX (diagnosis), TN (tuner), DOC (docs) | stands |
 | SD2 | D | Phase order A and B in parallel, then G, C, E, F | stands |
 | SD3 | D | The scoreboard rotates the built-in AI's five named builds in a fixed order and sets the seed from the schedule index | stands |
 | SD4 | D | Every candidate that reaches the gate is a tracked tree `bots/c_<slug>/` whose `VERSION` file is deleted on creation, removed on promotion or rejection. Evolve's per-proposal scratch trees stay under `bots/cand_*`; its combined candidate is `bots/c_evo-<run-id>/` | stands |
