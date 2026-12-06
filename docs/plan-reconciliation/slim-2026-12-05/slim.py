@@ -26,10 +26,10 @@ GROUPS: list[tuple[str, str, str, list[str]]] = [
      "These bug reports are the evidence and requirements for the core fixes. CC.1 covers T.4, T.7, T.10 and part of T.11; CC.2 covers T.3 and T.8; CC.3 covers T.2.1 and T.9; CC.4 covers T.1.",
      ["T.1", "T.3", "T.4", "T.7", "T.8", "T.9", "T.10", "T.11", "T.2.1"]),
     ("Replaced by GT.1 and GT.2", "REPLACED",
-     "Operator decision P3 (2026-12-05). No re-entry.", ["ES.9"]),
+     "ES.9: operator decision P3 (2026-12-05). EH.10: its checks are absorbed by ES.12. No re-entry.", ["ES.9", "EH.10"]),
     ("Rewritten in the master on 2026-12-05 (original text)", "REWRITTEN",
      "The master carries the current text of these steps. This is what they said before.",
-     ["ES.8", "ES.12", "ES.13", "PPO.0"]),
+     ["ES.7", "ES.8", "ES.11", "ES.12", "ES.13", "PPO.0"]),
     ("Evidence layer", "HELD",
      "Re-entry: ES.12 shows the proposer lacks per-game provenance.",
      ["EI.0", "EI.1", "EI.2", "EI.3", "EI.4", "EI.6", "EI.13"]),
@@ -104,11 +104,21 @@ def main() -> int:
             continue
         sid, unhold = m.group(1), bool(m.group(2))
         amend: list[str] = []
+        swaps: list[tuple[str, str]] = []
         i += 1
-        while i < len(tpl) and tpl[i].startswith("+ "):
-            amend.append(tpl[i][2:])
+        while i < len(tpl) and (tpl[i].startswith("+ ") or tpl[i].startswith("~ ")):
+            if tpl[i].startswith("+ "):
+                amend.append(tpl[i][2:])
+            else:
+                old_txt, new_txt = tpl[i][2:].split(" => ", 1)
+                swaps.append((old_txt, new_txt))
             i += 1
-        lines = blocks[sid].rstrip("\n").split("\n")
+        block_text = blocks[sid].rstrip("\n")
+        for old_txt, new_txt in swaps:
+            if old_txt not in block_text:
+                raise SystemExit(f"{sid}: swap text not found: {old_txt[:60]}")
+            block_text = block_text.replace(old_txt, new_txt, 1)
+        lines = block_text.split("\n")
         used[sid] += 1
         new: list[str] = []
         status_done = False

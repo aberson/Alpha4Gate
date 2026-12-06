@@ -398,7 +398,7 @@ Reactive centroid/HP-loss detection shipped c5bd90d/#138. The separately deferre
 
 ## Replaced by GT.1 and GT.2
 
-Group status: REPLACED. Operator decision P3 (2026-12-05). No re-entry.
+Group status: REPLACED. ES.9: operator decision P3 (2026-12-05). EH.10: its checks are absorbed by ES.12. No re-entry.
 
 ### Step ES.9: Roll back a promotion that is probably worse on the panel
 
@@ -416,9 +416,76 @@ Group status: REPLACED. Operator decision P3 (2026-12-05). No re-entry.
 
 <!-- autofix-applied: 2026-11-11 -->
 
+### Step EH.10: Operator verification — Gate 0 plus one armed short run
+
+- **Status:** PENDING
+- **Decision (2026-11-11):** D7 (2026-11-11) dropped EH.4/EH.5 as duplicate stop functionality. End the armed run at its second generation boundary with `-Generations 2` (expect `Stop reason: generations-reached`) or by closing the evolve console; the Stop Run, pending-badge and `dashboard-stop` checks below are void. Run it after ES.6 so the launcher check covers the headless WSL path (D16); it may share a session with ES.12.
+- **Type:** operator
+- **Issue:** #315
+- **Files:** `scripts/baseline.py`, `scripts/lineage.py`, `scripts/evolve.py`, `docs/soak-test-runs`
+- **Depends on:** EH.3, EH.6, EH.7, EH.9, ES.6
+- **Source:** [evolve-operational-hardening-plan.md](../archived-plans/evolve-operational-hardening-plan.md); original EH.10.
+
+- **Problem:** Six of the nine preceding steps change behaviour that only a real run can demonstrate, and three of them (EH.4, EH.6, EH.7) are deployment-seam changes — a launcher script, a control file the dashboard writes, and a startup guard — which unit tests structurally cannot exercise against the real environment. Perform the runbook's **Gate 0** first: `uv run python scripts/baseline.py add v10 v10 --note "frozen anchor"`, again for `v13`, then `list` (`../operator-gate-runbook.md`:85-92, :253-256). Then seed a 2-lineage registry with the new `scripts/lineage.py`, start a short run through the **launcher** (the real production entry point for the observatory button), and confirm on live substrate: the run does not stop after one generation; the dashboard's Lineages panel shows non-empty data with advancing heads; pressing **Stop Run** ends the run at the next generation boundary and the badge reflects a pending state until it does; and a second `python scripts/evolve.py` launched mid-run is refused rather than truncating `evolve_results.jsonl`.
+
+  **Pre-flight, run from the repo root:**
+
+  ```powershell
+  cd $env:USERPROFILE\dev\Alpha4Gate
+  git branch --show-current          # expect master-plan/phase-ev
+  git diff --staged --stat           # MUST be empty - EH.8 has landed by now (EH.10 -> EH.6 -> EH.8), so this is belt-and-braces
+  uv run python scripts/baseline.py list
+  uv run python scripts/lineage.py list
+  uv run python scripts/lineage.py add main v13
+  uv run python scripts/lineage.py add line-2 v10
+  uv run python scripts/lineage.py list      # expect 2 active records
+  .\scripts\launch-evolve.ps1 -Hours 1 -Generations 0
+  ```
+
+  Do **not** run the launcher bare — post-EH.6 its defaults are `-Hours 4 -Generations 0`, an unbounded
+  four-hour soak, which is exactly the long slot this step declines to consume. `-Hours 1` is a ceiling,
+  not a plan: check (3), pressing **Stop Run**, is the intended terminator, pressed once the second
+  generation boundary has been observed. Budget ~45-60 min of machine time at ~20 min/generation,
+  serialized machine-wide against every other pending soak. The existing pid-less
+  `data/evolve_run_state.json` is **expected** to be reaped by the first launch and must NOT be
+  hand-deleted beforehand — deleting it converts this step's most valuable real-world check into a re-run
+  of EH.7's Done-when (4).
+
+  **Post-flight teardown, same shell:**
+
+  ```powershell
+  uv run python scripts/lineage.py list      # take the seeded ids from here, do not assume names
+  uv run python scripts/lineage.py remove main
+  uv run python scripts/lineage.py remove line-2
+  uv run python scripts/lineage.py list      # expect empty
+  git log --oneline -20                      # capture every [evo-auto] commit this run produced
+  ```
+- **Produces:** a verification record under `docs/soak-test-runs/` with the pre-flight state, the observed outcome of each of the four checks, and the run log excerpt showing `Stop reason: dashboard-stop`
+- **Done when:** all four checks are observed and recorded **from the live environment's own evidence** (dashboard screenshot, run log, `data/lineages.json` before/after) rather than inferred from tests; Gate 0's `baseline.py list` output is captured; **the seeded registry is torn down before the record is filed** — remove every lineage id the run's own `scripts/lineage.py list` reports (`main`/`line-2` are only the runbook's example at `../operator-gate-runbook.md`:148-151), then capture a post-flight `list` showing none; `remove` routes through `write_lineages`, so the file normally remains on disk as `{}`, which is the pass condition, not a failure. If the operator deliberately keeps the registry live to feed EL.7 (#279), the record must say so **in writing** — the default is teardown, because a surviving non-empty registry engages multi-lineage for every later bare invocation (`scripts/evolve.py:3756-3757`), including EJ.7 #288, EJ.8 #289, EV.5 #295, Phase 7 Step 6 #280 and EI.14. **Do not tear down `data/baselines.json`** — Gate 0's frozen anchors are meant to persist (§3) and EH.3 depends on them. Commit posture is also recorded: the launcher cannot pass `--no-commit`, so re-confirm `git diff --staged --stat` is empty and `git branch --show-current` is `master-plan/phase-ev` immediately before launching, then capture `git log --oneline` for every `[evo-auto]` commit the run produced — or record explicitly that none were — plus `git show --stat` for each, confirming only `bots/<vN>/` and `bots/current/current.txt` paths appear. **Claims survival and control-correctness only** — this is not a throughput or fitness verdict, and it deliberately does **not** consume a long soak slot. **No step in this phase owns the multi-hour tier** — operator decision **P-2 as overridden** cut the co-tenant `Type: wait` step the draft carried (§3), so EH.10 is the phase's terminal verification and there is nothing downstream to hand off to. EH.10 claims nothing about time-dependent behaviour; whatever EL.7 (#279) or EI.14 happens to show is opportunistic evidence this plan neither owes nor collects.
+
+
+
+<!-- autofix-applied: 2026-11-11 -->
+
 ## Rewritten in the master on 2026-12-05 (original text)
 
 Group status: REWRITTEN. The master carries the current text of these steps. This is what they said before.
+
+### Step ES.7: Promote the exact code that was scored
+
+- **Status:** HELD — T2 (2026-11-16): PPO first after the scoreboard
+- **Decision (2026-11-16):** Paused until PPO.0's build phase is planned and the operator re-decides the order. The step text stands as written.
+- **Problem:** Fitness scores a candidate tree that is deleted afterwards (`src/orchestrator/evolve.py:675-681`), and promotion re-authors each winner from its text (`scripts/evolve.py:2219-2221`), so what ships was never tested.
+- **Type:** code
+- **Issue:** #373
+- **Flags:** --reviewers deep --isolation worktree
+- **Files:** `src/orchestrator/evolve.py` (`run_fitness_eval` capture before cleanup), `scripts/evolve.py` (`_stack_apply_and_promote`, new `--promote-scored` flag, default off), `scripts/evolve_worker.py` (parallel path), new run-scoped store `data/evolve_scored/<run-id>/<imp-id>/`, `tests/test_evolve_cli.py`
+- **Produces:** with `--promote-scored`, each scored candidate's changed files are saved, with version-name tokens normalized, before the scratch tree is deleted. Stack-apply writes those exact bytes into the new version in rank order instead of calling the dev sub-agent. A later winner whose files conflict with an earlier one is benched for the next generation, never re-authored. Without the flag, behavior is unchanged.
+- **Done when:** a test drives the real `run_loop` with the game runner and dev-apply stubbed at their boundaries, and asserts: the promoted version's files equal parent plus the scored edits byte for byte (after name normalization); the dev sub-agent is not invoked at stack time; a conflicting second winner is benched; serial and `--concurrency 2` paths behave the same; the flag-off path still re-authors (pins the default). The pool-state JSON shape is unchanged (patches live only in the new store).
+- **Depends on:** ES.6 (RD2 order, 2026-11-16)
+
+
+<!-- autofix-applied: 2026-11-11 -->
 
 ### Step ES.8: Record a built-in-AI panel for each promoted version
 
@@ -432,6 +499,18 @@ Group status: REWRITTEN. The master carries the current text of these steps. Thi
 - **Produces:** with `--ai-panel`, after each promotion commit the new version plays the current stage's panel: 12 games, 4 per race, at the stage difficulty, maps rotated, through the ES.2 worker. Results are persisted under `data/scoreboard/panel/<version>.jsonl` and summarized in the run log; the incumbent's panel result is reused rather than replayed. `Baseline` and `data/baselines.json` keep their shape (the lineage fingerprint reads them, `src/orchestrator/fingerprint.py:197`). Log-only in this step.
 - **Done when:** a `run_loop` test with games stubbed at the worker boundary asserts panel rows for the promoted version, reuse of the incumbent's cached rows, run-log lines, and no change to fitness, regression or rollback outcomes; flag off plays no panel games.
 - **Depends on:** ES.2, ES.7 (RD2 order, 2026-11-16)
+
+### Step ES.11: Review Stage 0 losses and revalidate the tactical bugs
+
+- **Status:** HELD — T2 (2026-11-16): PPO first after the scoreboard
+- **Decision (2026-11-16):** Paused until PPO.0's build phase is planned and the operator re-decides the order. The step text stands as written.
+- **Problem:** The T.* tactical bugs were observed in April on older versions; nobody knows which still happen on v13 (or the new champion).
+- **Type:** operator
+- **Issue:** #377
+- **Files:** none authored; findings in `data/findings.jsonl`, summary in `docs/soak-test-runs/stage0-loss-review-<date>.md`
+- **Produces:** at least 12 reviewed losses of the current champion (4 per race) with flagged findings, and a disposition for every T step (T.1, T.3, T.4, T.7–T.12, T.2.1): `reproduces` (with replay and game time), `not observed` or `unclear`.
+- **Done when:** each reviewed loss has a `scripts/scoreboard.py flag` entry, and the summary table lists every T step's disposition. Replays are watched in the Windows client if ES.1 showed Linux replays open there; otherwise the same matchups are replayed live on Windows (`uv run python -m bots.current.runner --map Simple64 --difficulty 7`) and observed. Reproducing T steps stay PENDING for fixes; the others are retired in this plan with the evidence linked.
+- **Depends on:** ES.4, ES.10
 
 ### Step ES.12: Smoke-test an armed headless evolve run
 
